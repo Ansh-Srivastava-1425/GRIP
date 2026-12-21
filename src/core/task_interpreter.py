@@ -1,8 +1,6 @@
 
 from uuid import uuid4
-
-from src.core.task_models import TaskAction, TaskPlan
-
+from src.core.task_models import TaskAction, TaskGraph, TaskPlan
 
 class UnsupportedInstructionError(ValueError):
     """Raised when an instruction is not supported."""
@@ -41,5 +39,7 @@ class TaskInterpreter:
         return TaskPlan(
             task_id=f"task_{uuid4().hex[:8]}",
             user_instruction=instruction,
-            actions=[action],
+            graph=TaskGraph(
+                actions={action.action_id: action}
+            ),
         )
