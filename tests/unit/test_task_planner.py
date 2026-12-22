@@ -351,3 +351,49 @@ def test_completing_action_unlocks_next_action():
     assert [
         action.action_id for action in ready_actions
     ] == ["action_002"]
+
+
+def test_planner_blocks_transitive_dependents():
+    action_1 = TaskAction(
+        action_id="action_001",
+        capability="object_detection",
+        target="red_book",
+        status=TaskStatus.FAILED,
+    )
+
+    action_2 = TaskAction(
+        action_id="action_002",
+        capability="object_manipulation",
+        target="red_book",
+    )
+
+    action_3 = TaskAction(
+        action_id="action_003",
+        capability="object_manipulation",
+        target="bookshelf",
+    )
+
+    graph = TaskGraph(
+        actions={
+            "action_001": action_1,
+            "action_002": action_2,
+            "action_003": action_3,
+        },
+        dependencies=[
+            TaskDependency("action_001", "action_002"),
+            TaskDependency("action_002", "action_003"),
+        ],
+    )
+
+    plan = TaskPlan(
+        task_id="task_001",
+        user_instruction="Find, pick up and place the book",
+        graph=graph,
+    )
+
+    planner = TaskPlanningEngine()
+    blocked_actions = planner.get_blocked_actions(plan)
+
+    assert [
+        action.action_id for action in blocked_actions
+    ] == ["action_002", "action_003"]
