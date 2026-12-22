@@ -1,3 +1,5 @@
+import pytest
+
 from src.core.capability_registry import CapabilityRegistry
 from src.core.task_models import (
     TaskAction,
@@ -6,9 +8,8 @@ from src.core.task_models import (
     TaskPlan,
     TaskStatus,
 )
-
 from src.core.task_orchestrator import TaskOrchestrator
-import pytest
+from src.simulation.robot_simulator import RobotSimulator
 
 
 def test_orchestrator_starts_ready_actions():
@@ -329,3 +330,91 @@ def test_orchestrator_rejects_unsupported_capability():
         orchestrator.start_ready_actions(plan)
 
     assert action.status == TaskStatus.PENDING
+
+def test_execute_plan_successfully():
+    registry = CapabilityRegistry()
+    registry.register("navigation", ["kitchen"])
+    registry.register("device_control", ["living_room_light"])
+
+    orchestrator = TaskOrchestrator(
+        capability_registry=registry,
+        robot_executor=RobotSimulator(simulation_delay=0),
+    )
+
+    action1 = TaskAction(
+        action_id="1",
+        capability="navigation",
+        target="kitchen",
+    )
+
+    action2 = TaskAction(
+        action_id="2",
+        capability="device_control",
+        target="living_room_light",
+        parameters={"operation": "turn_on"},
+    )
+
+    plan = TaskPlan(
+        task_id="test-task",
+        user_instruction="Go to the kitchen and turn on the light.",
+        graph=TaskGraph(
+            actions={
+                "1": action1,
+                "2": action2,
+            },
+            dependencies=[
+                TaskDependency("1", "2"),
+            ],
+        ),
+    )
+
+    result = orchestrator.execute_plan(plan)
+
+    assert result.status == TaskStatus.COMPLETED
+    assert action1.status == TaskStatus.COMPLETED
+    assert action2.status == TaskStatus.COMPLETED
+
+
+def test_execute_plan_blocks_dependent_action_after_failure():
+    registry = CapabilityRegistry()
+    registry.register("device_control", ["living_room_light"])
+    registry.register("navigation", ["kitchen"])
+
+    orchestrator = TaskOrchestrator(
+        capability_registry=registry,
+        robot_executor=RobotSimulator(simulation_delay=0),
+    )
+
+    action1 = TaskAction(
+        action_id="1",
+        capability="device_control",
+        target="living_room_light",
+        parameters={"operation": "restart"},
+    )
+
+    action2 = TaskAction(
+        action_id="2",
+        capability="navigation",
+        target="kitchen",
+    )
+
+    plan = TaskPlan(
+        task_id="failure-task",
+        user_instruction="Restart the light and then go to the kitchen.",
+        graph=TaskGraph(
+            actions={
+                "1": action1,
+                "2": action2,
+            },
+            dependencies=[
+                TaskDependency("1", "2"),
+            ],
+        ),
+    )
+
+    result = orchestrator.execute_plan(plan)
+
+    assert result.status == TaskStatus.FAILED
+    assert action1.status == TaskStatus.FAILED
+    assert action2.status == TaskStatus.BLOCKED
+    assert action1.failure_reason is not None

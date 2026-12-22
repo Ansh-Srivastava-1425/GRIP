@@ -7,6 +7,7 @@ from src.core.task_models import (
     TaskStatus,
 )
 from src.core.capability_registry import CapabilityRegistry
+from src.simulation.robot_simulator import RobotSimulator
 
 
 class TaskOrchestrator:
@@ -15,11 +16,13 @@ class TaskOrchestrator:
     def __init__(
         self,
         capability_registry: CapabilityRegistry | None = None,
+        robot_executor: RobotSimulator | None = None,
     ):
         self.planner = TaskPlanningEngine(
             capability_registry=capability_registry
         )
         self.execution_manager = TaskExecutionManager()
+        self.robot_executor = robot_executor or RobotSimulator()
     def start_ready_actions(self, plan: TaskPlan):
         ready_actions = self.planner.get_ready_actions(plan)
 
@@ -101,3 +104,49 @@ class TaskOrchestrator:
                 for action in blocked_actions
             ],
         )
+
+    def execute_plan(self, plan: TaskPlan) -> TaskPlan:
+        """Execute a complete task plan using the configured robot executor."""
+
+        issues = self.planner.validate(plan)
+
+        if issues:
+            raise ValueError(
+                f"Cannot execute invalid task plan: {issues}"
+            )
+
+        while True:
+            ready_actions = self.start_ready_actions(plan)
+
+            if not ready_actions:
+                break
+
+            for action in ready_actions:
+                result = self.robot_executor.execute(action)
+
+                self.report_action_result(
+                    action=action,
+                    succeeded=result.succeeded,
+                    failure_reason=(
+                        None if result.succeeded else result.message
+                    ),
+                )
+
+            self.update_blocked_actions(plan)
+
+        if any(
+            action.status in {
+                TaskStatus.FAILED,
+                TaskStatus.BLOCKED,
+            }
+            for action in plan.actions
+        ):
+            plan.status = TaskStatus.FAILED
+
+        elif all(
+            action.status == TaskStatus.COMPLETED
+            for action in plan.actions
+        ):
+            plan.status = TaskStatus.COMPLETED
+
+        return plan
