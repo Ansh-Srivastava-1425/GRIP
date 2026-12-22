@@ -8,6 +8,7 @@ from src.core.task_models import (
 
 from src.core.task_planner import TaskPlanningEngine
 from src.core.task_execution import TaskExecutionManager
+from src.core.capability_registry import CapabilityRegistry
 
 def test_empty_task_plan_is_invalid():
     plan = TaskPlan(
@@ -397,3 +398,77 @@ def test_planner_blocks_transitive_dependents():
     assert [
         action.action_id for action in blocked_actions
     ] == ["action_002", "action_003"]
+
+def test_planner_accepts_supported_capability():
+    registry = CapabilityRegistry()
+    registry.register(
+        capability="navigation",
+        targets=["kitchen", "bedroom"],
+    )
+
+    action = TaskAction(
+        action_id="action_001",
+        capability="navigation",
+        target="kitchen",
+    )
+
+    plan = TaskPlan(
+        task_id="task_001",
+        user_instruction="Move to the kitchen",
+        graph=TaskGraph(actions={"action_001": action}),
+    )
+
+    planner = TaskPlanningEngine(capability_registry=registry)
+    issues = planner.validate(plan)
+
+    assert not any(issue.code == "UNSUPPORTED_ACTION" for issue in issues)
+
+
+def test_planner_rejects_unsupported_capability():
+    registry = CapabilityRegistry()
+    registry.register(
+        capability="navigation",
+        targets=["kitchen"],
+    )
+
+    action = TaskAction(
+        action_id="action_001",
+        capability="object_manipulation",
+        target="red_book",
+    )
+
+    plan = TaskPlan(
+        task_id="task_001",
+        user_instruction="Pick up the book",
+        graph=TaskGraph(actions={"action_001": action}),
+    )
+
+    planner = TaskPlanningEngine(capability_registry=registry)
+    issues = planner.validate(plan)
+
+    assert any(issue.code == "UNSUPPORTED_ACTION" for issue in issues)
+
+
+def test_planner_rejects_unsupported_target():
+    registry = CapabilityRegistry()
+    registry.register(
+        capability="navigation",
+        targets=["kitchen"],
+    )
+
+    action = TaskAction(
+        action_id="action_001",
+        capability="navigation",
+        target="mars",
+    )
+
+    plan = TaskPlan(
+        task_id="task_001",
+        user_instruction="Move to Mars",
+        graph=TaskGraph(actions={"action_001": action}),
+    )
+
+    planner = TaskPlanningEngine(capability_registry=registry)
+    issues = planner.validate(plan)
+
+    assert any(issue.code == "UNSUPPORTED_ACTION" for issue in issues)

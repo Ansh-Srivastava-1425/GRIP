@@ -6,15 +6,20 @@ from src.core.task_models import (
     TaskPlan,
     TaskStatus,
 )
+from src.core.capability_registry import CapabilityRegistry
 
 
 class TaskOrchestrator:
     """Coordinates task planning and action execution."""
 
-    def __init__(self):
-        self.planner = TaskPlanningEngine()
+    def __init__(
+        self,
+        capability_registry: CapabilityRegistry | None = None,
+    ):
+        self.planner = TaskPlanningEngine(
+            capability_registry=capability_registry
+        )
         self.execution_manager = TaskExecutionManager()
-
     def start_ready_actions(self, plan: TaskPlan):
         ready_actions = self.planner.get_ready_actions(plan)
 

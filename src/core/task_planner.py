@@ -1,10 +1,19 @@
+from src.core.capability_registry import CapabilityRegistry
 from src.core.task_models import (
     PlanValidationIssue,
     TaskPlan,
     TaskStatus,
 )
+
 class TaskPlanningEngine:
     """Validates task plans and determines which actions can run."""
+
+
+    def __init__(
+        self,
+        capability_registry: CapabilityRegistry | None = None,
+    ):
+        self.capability_registry = capability_registry
 
     def _has_circular_dependency(self, plan: TaskPlan) -> bool:
         graph = plan.graph.actions
@@ -166,6 +175,22 @@ class TaskPlanningEngine:
                     message="Task plan contains no actions.",
                 )
             )
+        if self.capability_registry is not None:
+            for action in plan.actions:
+                if not self.capability_registry.supports(
+                    action.capability,
+                    action.target,
+                ):
+                    issues.append(
+                        PlanValidationIssue(
+                            code="UNSUPPORTED_ACTION",
+                            message=(
+                                f"Capability '{action.capability}' "
+                                f"is not supported for target '{action.target}'."
+                            ),
+                            action_id=action.action_id,
+                        )
+                    )
 
         for dependency in plan.graph.dependencies:
             if (

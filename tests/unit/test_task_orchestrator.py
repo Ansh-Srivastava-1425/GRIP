@@ -1,3 +1,4 @@
+from src.core.capability_registry import CapabilityRegistry
 from src.core.task_models import (
     TaskAction,
     TaskDependency,
@@ -295,5 +296,36 @@ def test_orchestrator_rejects_result_for_non_executing_action():
             action,
             succeeded=True,
         )
+
+    assert action.status == TaskStatus.PENDING
+
+
+def test_orchestrator_rejects_unsupported_capability():
+    registry = CapabilityRegistry()
+    registry.register(
+        "object_detection",
+        ["red_book"],
+    )
+
+    action = TaskAction(
+        action_id="action_001",
+        capability="object_manipulation",
+        target="red_book",
+    )
+
+    plan = TaskPlan(
+        task_id="task_001",
+        user_instruction="Pick up the red book",
+        graph=TaskGraph(
+            actions={"action_001": action}
+        ),
+    )
+
+    orchestrator = TaskOrchestrator(
+        capability_registry=registry
+    )
+
+    with pytest.raises(ValueError):
+        orchestrator.start_ready_actions(plan)
 
     assert action.status == TaskStatus.PENDING
