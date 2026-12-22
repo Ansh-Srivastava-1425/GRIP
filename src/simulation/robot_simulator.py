@@ -84,13 +84,23 @@ class RobotSimulator:
                 f"Unsupported manipulation operation: {operation}",
             )
 
-        verb = {
-                "pick": "Picked",
-                "place": "Placed",
-            }[operation]
+        if operation == "pick":
+            print(f"[ROBOT] Picked {action.target}.")
+            return SimulationResult(
+                True,
+                f"Successfully picked {action.target}.",
+            )
 
-        print(f"[ROBOT] {verb} {action.target}.")
+        object_name = action.parameters.get("object")
+
+        if not isinstance(object_name, str) or not object_name.strip():
+            return SimulationResult(
+                False,
+                "Placement requires an object name.",
+            )
+
+        print(f"[ROBOT] Placed {object_name} on {action.target}.")
         return SimulationResult(
             True,
-            f"Successfully {operation} {action.target}.",
+            f"Successfully placed {object_name} on {action.target}.",
         )

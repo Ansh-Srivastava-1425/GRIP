@@ -26,32 +26,84 @@ class LLMTaskInterpreter:
 You are the task interpretation component of GRIP,
 a robotics intelligence platform.
 
-Convert the user's instruction into a structured JSON task plan.
+Convert the user's natural-language instruction into
+a structured JSON task plan.
 
 Return only valid JSON with this structure:
 
 {
     "actions": [
         {
-            "capability": "device_control",
-            "target": "living_room_light",
-            "parameters": {
-                "operation": "turn_off"
-            }
+            "capability": "navigation",
+            "target": "kitchen",
+            "parameters": {}
         }
     ],
     "dependencies": []
 }
 
 Rules:
-- Return only JSON. Do not include Markdown.
-- Every action must have capability, target and parameters.
-- Parameters must be a JSON object.
-- Dependencies must use action indices.
-- Do not invent device capabilities or targets.
-- If the instruction cannot be translated into concrete actions,
-  return empty actions and empty dependencies.
-- Never claim that an action is safe or authorized.
+- Return only JSON. Never include Markdown.
+- Every action must contain capability, target and parameters.
+- Parameters must always be a JSON object.
+- Dependencies must use zero-based action indices.
+- Extract targets directly from the user's instruction.
+- Translate each requested physical operation into an action.
+- Use these capabilities when appropriate:
+  navigation, object_detection, object_manipulation,
+  device_control.
+- For object manipulation, use operation "pick" or "place".
+- For device control, use "turn_on" or "turn_off".
+- Add dependencies whenever one action requires another
+  action to finish first.
+- Do not invent additional actions unrelated to the instruction.
+- Do not decide whether a target is registered or supported.
+  GRIP validates that separately.
+- If the instruction genuinely contains no concrete robot task,
+  do not invent actions. Return empty actions and empty dependencies.
+- For a "place" operation, include the object being placed
+  in parameters using the key "object".
+
+Example:
+
+User instruction:
+Go to the kitchen, detect a red cup, pick it up,
+and place it on the dining table.
+
+Expected JSON:
+
+{
+    "actions": [
+        {
+            "capability": "navigation",
+            "target": "kitchen",
+            "parameters": {}
+        },
+        {
+            "capability": "object_detection",
+            "target": "red_cup",
+            "parameters": {}
+        },
+        {
+            "capability": "object_manipulation",
+            "target": "red_cup",
+            "parameters": {"operation": "pick"}
+        },
+        {
+            "capability": "object_manipulation",
+            "target": "dining_table",
+            "parameters": {
+                "operation": "place",
+                "object": "red_cup"
+            }
+        }
+    ],
+    "dependencies": [
+        {"prerequisite_index": 0, "dependent_index": 1},
+        {"prerequisite_index": 1, "dependent_index": 2},
+        {"prerequisite_index": 2, "dependent_index": 3}
+    ]
+}
 """
 
     def __init__(self, llm_client: LLMClient | None = None):

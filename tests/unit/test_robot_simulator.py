@@ -80,13 +80,32 @@ def test_object_manipulation_place(simulator):
     action = TaskAction(
         action_id="6",
         capability="object_manipulation",
-        target="bookshelf",
-        parameters={"operation": "place"},
+        target="dining_table",
+        parameters={
+            "operation": "place",
+            "object": "red_cup",
+        },
     )
 
     result = simulator.execute(action)
 
     assert result.succeeded is True
+    assert "red_cup" in result.message
+    assert "dining_table" in result.message
+
+
+def test_object_manipulation_place_without_object(simulator):
+    action = TaskAction(
+        action_id="10",
+        capability="object_manipulation",
+        target="dining_table",
+        parameters={"operation": "place"},
+    )
+
+    result = simulator.execute(action)
+
+    assert result.succeeded is False
+    assert "Placement requires an object name" in result.message
 
 
 def test_unsupported_capability(simulator):
