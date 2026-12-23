@@ -185,6 +185,14 @@ class TaskPlanningEngine:
                         action_id=action.action_id,
                     )
                 )
+            if not action.target.strip():
+                issues.append(
+                    PlanValidationIssue(
+                        code="EMPTY_TARGET",
+                        message="Action target cannot be empty.",
+                        action_id=action.action_id,
+                    )
+                )
             if not action.action_id.strip():
                 issues.append(
                     PlanValidationIssue(

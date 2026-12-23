@@ -588,3 +588,27 @@ def test_planner_detects_empty_capability():
         issue.code == "EMPTY_CAPABILITY"
         for issue in issues
     )
+
+
+def test_planner_detects_empty_target():
+    action = TaskAction(
+        action_id="action_001",
+        capability="move_to",
+        target="",
+    )
+
+    plan = TaskPlan(
+        task_id="task_001",
+        user_instruction="Move to the kitchen",
+        graph=TaskGraph(
+            actions={"action_001": action},
+        ),
+    )
+
+    planner = TaskPlanningEngine()
+    issues = planner.validate(plan)
+
+    assert any(
+        issue.code == "EMPTY_TARGET"
+        for issue in issues
+    )
