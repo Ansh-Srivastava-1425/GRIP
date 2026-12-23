@@ -177,6 +177,14 @@ class TaskPlanningEngine:
             )
 
         for action_id, action in plan.graph.actions.items():
+            if not action.capability.strip():
+                issues.append(
+                    PlanValidationIssue(
+                        code="EMPTY_CAPABILITY",
+                        message="Action capability cannot be empty.",
+                        action_id=action.action_id,
+                    )
+                )
             if not action.action_id.strip():
                 issues.append(
                     PlanValidationIssue(
