@@ -472,3 +472,29 @@ def test_planner_rejects_unsupported_target():
     issues = planner.validate(plan)
 
     assert any(issue.code == "UNSUPPORTED_ACTION" for issue in issues)
+
+
+def test_planner_detects_action_id_key_mismatch():
+    action = TaskAction(
+        action_id="action_001",
+        capability="navigation",
+        target="kitchen",
+    )
+
+    plan = TaskPlan(
+        task_id="task_001",
+        user_instruction="Move to the kitchen",
+        graph=TaskGraph(
+            actions={
+                "wrong_key": action,
+            }
+        ),
+    )
+
+    planner = TaskPlanningEngine()
+    issues = planner.validate(plan)
+
+    assert any(
+        issue.code == "ACTION_ID_MISMATCH"
+        for issue in issues
+    )

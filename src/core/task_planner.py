@@ -175,6 +175,18 @@ class TaskPlanningEngine:
                     message="Task plan contains no actions.",
                 )
             )
+        for action_id, action in plan.graph.actions.items():
+            if action_id != action.action_id:
+                issues.append(
+                    PlanValidationIssue(
+                        code="ACTION_ID_MISMATCH",
+                        message=(
+                            f"Graph key '{action_id}' does not match "
+                            f"action ID '{action.action_id}'."
+                        ),
+                        action_id=action.action_id,
+                    )
+                )
         if self.capability_registry is not None:
             for action in plan.actions:
                 if not self.capability_registry.supports(
