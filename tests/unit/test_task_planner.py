@@ -498,3 +498,45 @@ def test_planner_detects_action_id_key_mismatch():
         issue.code == "ACTION_ID_MISMATCH"
         for issue in issues
     )
+
+
+def test_planner_detects_duplicate_dependencies():
+    action_1 = TaskAction(
+        action_id="action_001",
+        capability="navigation",
+        target="kitchen",
+    )
+
+    action_2 = TaskAction(
+        action_id="action_002",
+        capability="object_detection",
+        target="red_cup",
+    )
+
+    dependency = TaskDependency(
+        prerequisite_action_id="action_001",
+        dependent_action_id="action_002",
+    )
+
+    plan = TaskPlan(
+        task_id="task_001",
+        user_instruction="Navigate to the kitchen and detect a red cup",
+        graph=TaskGraph(
+            actions={
+                "action_001": action_1,
+                "action_002": action_2,
+            },
+            dependencies=[
+                dependency,
+                dependency,
+            ],
+        ),
+    )
+
+    planner = TaskPlanningEngine()
+    issues = planner.validate(plan)
+
+    assert any(
+        issue.code == "DUPLICATE_DEPENDENCY"
+        for issue in issues
+    )

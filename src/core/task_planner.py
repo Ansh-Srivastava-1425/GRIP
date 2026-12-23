@@ -1,3 +1,4 @@
+
 from src.core.capability_registry import CapabilityRegistry
 from src.core.task_models import (
     PlanValidationIssue,
@@ -5,9 +6,9 @@ from src.core.task_models import (
     TaskStatus,
 )
 
+
 class TaskPlanningEngine:
     """Validates task plans and determines which actions can run."""
-
 
     def __init__(
         self,
@@ -146,10 +147,8 @@ class TaskPlanningEngine:
                 ]
 
                 if (
-                    prerequisite.status in {
-                        TaskStatus.FAILED,
-                        TaskStatus.BLOCKED,
-                    }
+                    prerequisite.status
+                    in {TaskStatus.FAILED, TaskStatus.BLOCKED}
                     or prerequisite.action_id in blocked_ids
                 ):
                     if dependent.status in {
@@ -159,6 +158,7 @@ class TaskPlanningEngine:
                         if dependent.action_id not in blocked_ids:
                             blocked_ids.add(dependent.action_id)
                             changed = True
+
         return [
             action
             for action in plan.actions
@@ -175,6 +175,7 @@ class TaskPlanningEngine:
                     message="Task plan contains no actions.",
                 )
             )
+
         for action_id, action in plan.graph.actions.items():
             if action_id != action.action_id:
                 issues.append(
@@ -187,6 +188,7 @@ class TaskPlanningEngine:
                         action_id=action.action_id,
                     )
                 )
+
         if self.capability_registry is not None:
             for action in plan.actions:
                 if not self.capability_registry.supports(
@@ -198,13 +200,36 @@ class TaskPlanningEngine:
                             code="UNSUPPORTED_ACTION",
                             message=(
                                 f"Capability '{action.capability}' "
-                                f"is not supported for target '{action.target}'."
+                                f"is not supported for target "
+                                f"'{action.target}'."
                             ),
                             action_id=action.action_id,
                         )
                     )
 
+        seen_dependencies = set()
+
         for dependency in plan.graph.dependencies:
+            dependency_key = (
+                dependency.prerequisite_action_id,
+                dependency.dependent_action_id,
+            )
+
+            if dependency_key in seen_dependencies:
+                issues.append(
+                    PlanValidationIssue(
+                        code="DUPLICATE_DEPENDENCY",
+                        message=(
+                            f"Duplicate dependency found: "
+                            f"'{dependency.prerequisite_action_id}' -> "
+                            f"'{dependency.dependent_action_id}'."
+                        ),
+                        action_id=dependency.dependent_action_id,
+                    )
+                )
+            else:
+                seen_dependencies.add(dependency_key)
+
             if (
                 dependency.prerequisite_action_id
                 == dependency.dependent_action_id
@@ -229,7 +254,10 @@ class TaskPlanningEngine:
                 issues.append(
                     PlanValidationIssue(
                         code="MISSING_ACTION",
-                        message="Dependency refers to an action that does not exist.",
+                        message=(
+                            "Dependency refers to an action "
+                            "that does not exist."
+                        ),
                     )
                 )
 
