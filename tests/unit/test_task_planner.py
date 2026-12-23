@@ -540,3 +540,27 @@ def test_planner_detects_duplicate_dependencies():
         issue.code == "DUPLICATE_DEPENDENCY"
         for issue in issues
     )
+
+
+def test_planner_detects_empty_action_id():
+    action = TaskAction(
+        action_id="",
+        capability="navigation",
+        target="kitchen",
+    )
+
+    plan = TaskPlan(
+        task_id="task_001",
+        user_instruction="Navigate to the kitchen",
+        graph=TaskGraph(
+            actions={"": action},
+        ),
+    )
+
+    planner = TaskPlanningEngine()
+    issues = planner.validate(plan)
+
+    assert any(
+        issue.code == "EMPTY_ACTION_ID"
+        for issue in issues
+    )
