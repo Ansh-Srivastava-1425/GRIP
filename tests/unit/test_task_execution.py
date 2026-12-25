@@ -68,3 +68,32 @@ def test_pending_action_can_be_blocked():
     manager.transition_action(action, TaskStatus.BLOCKED)
 
     assert action.status == TaskStatus.BLOCKED
+
+def test_action_can_be_interrupted_during_execution():
+    action = TaskAction(
+        action_id="action_005",
+        capability="navigation",
+        target="kitchen",
+        status=TaskStatus.EXECUTING,
+    )
+
+    manager = TaskExecutionManager()
+    manager.transition_action(action, TaskStatus.INTERRUPTED)
+
+    assert action.status == TaskStatus.INTERRUPTED
+
+
+def test_interrupted_action_cannot_be_restarted():
+    action = TaskAction(
+        action_id="action_006",
+        capability="navigation",
+        target="kitchen",
+        status=TaskStatus.INTERRUPTED,
+    )
+
+    manager = TaskExecutionManager()
+
+    with pytest.raises(InvalidTaskTransitionError):
+        manager.transition_action(action, TaskStatus.PENDING)
+
+    assert action.status == TaskStatus.INTERRUPTED

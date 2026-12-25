@@ -23,22 +23,23 @@ class TaskOrchestrator:
         )
         self.execution_manager = TaskExecutionManager()
         self.robot_executor = robot_executor or RobotSimulator()
+
+    def _start_action(self, action: TaskAction) -> None:
+        self.execution_manager.transition_action(
+            action,
+            TaskStatus.VALIDATED,
+        )
+        self.execution_manager.transition_action(
+            action,
+            TaskStatus.EXECUTING,
+        )
+
     def start_ready_actions(self, plan: TaskPlan):
         ready_actions = self.planner.get_ready_actions(plan)
-
         started_actions = []
 
         for action in ready_actions:
-            self.execution_manager.transition_action(
-                action,
-                TaskStatus.VALIDATED,
-            )
-
-            self.execution_manager.transition_action(
-                action,
-                TaskStatus.EXECUTING,
-            )
-
+            self._start_action(action)
             started_actions.append(action)
 
         return started_actions
@@ -48,7 +49,7 @@ class TaskOrchestrator:
         action: TaskAction,
         succeeded: bool,
         failure_reason: str | None = None,
-     ):
+    ):
         if action.status != TaskStatus.EXECUTING:
             raise ValueError(
                 "Cannot report a result for an action "
@@ -89,7 +90,6 @@ class TaskOrchestrator:
         plan: TaskPlan,
         failed_action: TaskAction,
     ) -> TaskFailureReport:
-
         blocked_actions = self.update_blocked_actions(plan)
         plan.status = TaskStatus.FAILED
 
@@ -97,8 +97,10 @@ class TaskOrchestrator:
             task_id=plan.task_id,
             task_status=plan.status.value,
             failed_action_id=failed_action.action_id,
-            failure_reason=failed_action.failure_reason
-            or "No failure reason provided.",
+            failure_reason=(
+                failed_action.failure_reason
+                or "No failure reason provided."
+            ),
             blocked_action_ids=[
                 action.action_id
                 for action in blocked_actions
@@ -106,8 +108,12 @@ class TaskOrchestrator:
         )
 
     def execute_plan(self, plan: TaskPlan) -> TaskPlan:
-        """Execute a complete task plan using the configured robot executor."""
-
+        """Execute a task plan while preserving interruption state."""
+        if plan.status == TaskStatus.INTERRUPTED:
+            raise ValueError(
+                "Cannot resume an interrupted task plan without "
+                "reconciling the robot's physical state."
+            )
         issues = self.planner.validate(plan)
 
         if issues:
@@ -116,13 +122,31 @@ class TaskOrchestrator:
             )
 
         while True:
-            ready_actions = self.start_ready_actions(plan)
+            ready_actions = self.planner.get_ready_actions(plan)
 
             if not ready_actions:
                 break
 
             for action in ready_actions:
-                result = self.robot_executor.execute(action)
+                self._start_action(action)
+
+                try:
+                    result = self.robot_executor.execute(action)
+                except Exception as exc:
+                    action.failure_reason = (
+                        str(exc)
+                        or "Execution was interrupted unexpectedly."
+                    )
+
+                    self.execution_manager.transition_action(
+                        action,
+                        TaskStatus.INTERRUPTED,
+                    )
+
+                    self.update_blocked_actions(plan)
+                    plan.status = TaskStatus.INTERRUPTED
+
+                    raise
 
                 self.report_action_result(
                     action=action,

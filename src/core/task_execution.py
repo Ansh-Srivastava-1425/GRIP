@@ -17,6 +17,7 @@ class TaskExecutionManager:
         TaskStatus.EXECUTING: {
             TaskStatus.COMPLETED,
             TaskStatus.FAILED,
+            TaskStatus.INTERRUPTED,
         },
     }
 

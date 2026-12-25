@@ -148,7 +148,11 @@ class TaskPlanningEngine:
 
                 if (
                     prerequisite.status
-                    in {TaskStatus.FAILED, TaskStatus.BLOCKED}
+                    in {
+                        TaskStatus.FAILED,
+                        TaskStatus.BLOCKED,
+                        TaskStatus.INTERRUPTED,
+                    }
                     or prerequisite.action_id in blocked_ids
                 ):
                     if dependent.status in {

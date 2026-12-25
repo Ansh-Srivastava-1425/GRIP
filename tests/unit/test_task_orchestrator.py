@@ -418,3 +418,114 @@ def test_execute_plan_blocks_dependent_action_after_failure():
     assert action1.status == TaskStatus.FAILED
     assert action2.status == TaskStatus.BLOCKED
     assert action1.failure_reason is not None
+
+def test_execute_plan_handles_unexpected_executor_exception():
+    registry = CapabilityRegistry()
+    registry.register(
+        "navigation",
+        ["kitchen", "bedroom", "living_room"],
+    )
+
+    class FailingExecutor:
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, action):
+            self.calls.append(action.action_id)
+            raise RuntimeError("Robot communication lost.")
+
+    executor = FailingExecutor()
+
+    orchestrator = TaskOrchestrator(
+        capability_registry=registry,
+        robot_executor=executor,
+    )
+
+    action1 = TaskAction(
+        action_id="1",
+        capability="navigation",
+        target="kitchen",
+    )
+
+    action2 = TaskAction(
+        action_id="2",
+        capability="navigation",
+        target="bedroom",
+    )
+
+    action3 = TaskAction(
+        action_id="3",
+        capability="navigation",
+        target="living_room",
+    )
+
+    plan = TaskPlan(
+        task_id="interruption-task",
+        user_instruction="Navigate to the kitchen, bedroom and living room.",
+        graph=TaskGraph(
+            actions={
+                "1": action1,
+                "2": action2,
+                "3": action3,
+            },
+            dependencies=[
+                TaskDependency("1", "3"),
+            ],
+        ),
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Robot communication lost.",
+    ):
+        orchestrator.execute_plan(plan)
+
+    assert action1.status == TaskStatus.INTERRUPTED
+    assert action2.status == TaskStatus.PENDING
+    assert action3.status == TaskStatus.BLOCKED
+
+    assert plan.status == TaskStatus.INTERRUPTED
+    assert action1.failure_reason == "Robot communication lost."
+    assert executor.calls == ["1"]
+
+
+def test_execute_plan_refuses_to_resume_interrupted_plan():
+    registry = CapabilityRegistry()
+    registry.register("navigation", ["kitchen"])
+
+    class TrackingExecutor:
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, action):
+            self.calls.append(action.action_id)
+
+    executor = TrackingExecutor()
+
+    orchestrator = TaskOrchestrator(
+        capability_registry=registry,
+        robot_executor=executor,
+    )
+
+    action = TaskAction(
+        action_id="1",
+        capability="navigation",
+        target="kitchen",
+        status=TaskStatus.INTERRUPTED,
+    )
+
+    plan = TaskPlan(
+        task_id="resume-safety-task",
+        user_instruction="Navigate to the kitchen",
+        graph=TaskGraph(actions={"1": action}),
+        status=TaskStatus.INTERRUPTED,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="reconciling the robot's physical state",
+    ):
+        orchestrator.execute_plan(plan)
+
+    assert executor.calls == []
+    assert action.status == TaskStatus.INTERRUPTED
