@@ -1,0 +1,91 @@
+import {
+  ChevronDown,
+  Cpu,
+  Zap,
+  LayoutDashboard,
+  Command,
+  Network,
+  Activity,
+  ShieldCheck,
+} from 'lucide-react'
+
+const navigation = [
+  { label: 'Overview', icon: LayoutDashboard },
+  { label: 'Command Center', icon: Command },
+  { label: 'Task Planner', icon: Network },
+  { label: 'Execution Monitor', icon: Activity },
+  { label: 'Safety & Recovery', icon: ShieldCheck },
+]
+
+function Sidebar({ activePage, onNavigate }) {
+  return (
+    <aside className="sidebar">
+      <div className="brand">
+        <div className="brand-mark">
+          <Zap size={22} strokeWidth={2.4} />
+        </div>
+        <div className="brand-copy">
+          <span className="brand-name">GRIP</span>
+          <span className="brand-subtitle">ROBOTICS PLATFORM</span>
+        </div>
+      </div>
+
+      <div className="workspace-selector">
+        <div className="workspace-icon">
+          <Cpu size={17} />
+        </div>
+        <div className="workspace-copy">
+          <span>Workspace</span>
+          <strong>Development</strong>
+        </div>
+        <ChevronDown size={15} />
+      </div>
+
+      <div className="sidebar-section-label">PLATFORM</div>
+
+      <nav className="navigation" aria-label="Main navigation">
+        {navigation.map(({ label, icon: Icon }) => (
+          <button
+            key={label}
+            type="button"
+            className={`nav-item ${activePage === label ? 'active' : ''}`}
+            onClick={() => onNavigate(label)}
+            aria-label={label}
+            title={label}
+            aria-current={activePage === label ? 'page' : undefined}
+          >
+            <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
+            <span>{label}</span>
+            {label === 'Safety & Recovery' && (
+              <span className="nav-alert">1</span>
+            )}
+          </button>
+        ))}
+      </nav>
+
+      <div className="sidebar-bottom">
+        <div className="sidebar-system">
+          <div className="system-indicator">
+            <span className="system-dot" />
+            <span>Core status</span>
+            <strong>Demo</strong>
+          </div>
+          <p>Backend connection not configured.</p>
+        </div>
+
+        <div className="sidebar-footer">
+          <div className="user-avatar">AS</div>
+          <div className="user-copy">
+            <strong>Developer</strong>
+            <span>Local environment</span>
+          </div>
+          <div className="user-menu">
+            <ChevronDown size={16} />
+          </div>
+        </div>
+      </div>
+    </aside>
+  )
+}
+
+export default Sidebar
