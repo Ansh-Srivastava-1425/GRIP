@@ -1,5 +1,6 @@
-import pytest
 from unittest.mock import Mock
+
+import pytest
 
 from src.core.task_models import (
     TaskAction,
@@ -45,6 +46,28 @@ def test_orchestrator_rejects_circular_plan_before_execution():
     )
 
     with pytest.raises(ValueError, match="invalid task plan"):
+        orchestrator.execute_plan(plan)
+
+    executor.execute.assert_not_called()
+
+
+def test_orchestrator_rejects_empty_plan_before_execution():
+    executor = Mock()
+
+    plan = TaskPlan(
+        task_id="task_empty",
+        user_instruction="Hello, how are you?",
+        graph=TaskGraph(
+            actions={},
+            dependencies=[],
+        ),
+    )
+
+    orchestrator = TaskOrchestrator(
+        robot_executor=executor,
+    )
+
+    with pytest.raises(ValueError, match="EMPTY_PLAN"):
         orchestrator.execute_plan(plan)
 
     executor.execute.assert_not_called()
