@@ -1,0 +1,50 @@
+import pytest
+from unittest.mock import Mock
+
+from src.core.task_models import (
+    TaskAction,
+    TaskDependency,
+    TaskGraph,
+    TaskPlan,
+)
+from src.core.task_orchestrator import TaskOrchestrator
+
+
+def test_orchestrator_rejects_circular_plan_before_execution():
+    action_1 = TaskAction(
+        action_id="action_001",
+        capability="navigation",
+        target="kitchen",
+    )
+
+    action_2 = TaskAction(
+        action_id="action_002",
+        capability="device_control",
+        target="living_room_light",
+    )
+
+    executor = Mock()
+
+    plan = TaskPlan(
+        task_id="task_circular",
+        user_instruction="Execute a circular task plan",
+        graph=TaskGraph(
+            actions={
+                "action_001": action_1,
+                "action_002": action_2,
+            },
+            dependencies=[
+                TaskDependency("action_001", "action_002"),
+                TaskDependency("action_002", "action_001"),
+            ],
+        ),
+    )
+
+    orchestrator = TaskOrchestrator(
+        robot_executor=executor,
+    )
+
+    with pytest.raises(ValueError, match="invalid task plan"):
+        orchestrator.execute_plan(plan)
+
+    executor.execute.assert_not_called()
