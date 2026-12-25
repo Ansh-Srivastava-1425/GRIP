@@ -1,3 +1,4 @@
+
 import json
 import pytest
 from unittest.mock import Mock
@@ -116,7 +117,7 @@ def test_non_object_response():
         interpreter.interpret("Turn off the light")
 
 
-def test_empty_actions():
+def test_empty_actions_returns_empty_plan():
     response = json.dumps({
         "actions": [],
         "dependencies": [],
@@ -124,8 +125,12 @@ def test_empty_actions():
 
     interpreter, _ = create_interpreter(response)
 
-    with pytest.raises(LLMTaskResponseError):
-        interpreter.interpret("Do something impossible")
+    plan = interpreter.interpret("Do something impossible")
+
+    assert plan.actions == []
+    assert plan.graph.dependencies == []
+    assert plan.user_instruction == "Do something impossible"
+
 
 def test_missing_top_level_field():
     interpreter, _ = create_interpreter(

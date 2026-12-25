@@ -162,10 +162,7 @@ Expected JSON:
         if not isinstance(dependencies_data, list):
             raise LLMTaskResponseError("Dependencies must be a list.")
 
-        if not actions_data:
-            raise LLMTaskResponseError(
-                "LLM did not generate any actions."
-            )
+
 
         return self._construct_plan(
             instruction,
