@@ -7,22 +7,37 @@ from src.core.task_models import (
     TaskStatus,
 )
 from src.core.capability_registry import CapabilityRegistry
+from src.core.robot_state_reconciler import (
+    ReconciliationResult,
+    RobotStateReconciler,
+    UnknownStateReconciler,
+)
 from src.simulation.robot_simulator import RobotSimulator
 
 
 class TaskOrchestrator:
-    """Coordinates task planning and action execution."""
+    """Coordinates task planning, execution, and reconciliation."""
 
     def __init__(
         self,
         capability_registry: CapabilityRegistry | None = None,
         robot_executor: RobotSimulator | None = None,
+        reconciler: RobotStateReconciler | None = None,
     ):
         self.planner = TaskPlanningEngine(
             capability_registry=capability_registry
         )
         self.execution_manager = TaskExecutionManager()
         self.robot_executor = robot_executor or RobotSimulator()
+        self.reconciler = (
+    reconciler
+    if reconciler is not None
+    else UnknownStateReconciler()
+)
+
+        self.reconciliation_results: dict[
+            str, ReconciliationResult
+        ] = {}
 
     def _start_action(self, action: TaskAction) -> None:
         self.execution_manager.transition_action(
@@ -73,6 +88,28 @@ class TaskOrchestrator:
 
         return action
 
+    def reconcile_interrupted_action(
+        self,
+        action: TaskAction,
+    ) -> ReconciliationResult:
+        """Inspect an interrupted action without changing execution state."""
+
+        if action.status != TaskStatus.INTERRUPTED:
+            raise ValueError(
+                "Only interrupted actions can be reconciled."
+            )
+
+        result = self.reconciler.reconcile(action)
+
+        if not isinstance(result, ReconciliationResult):
+            raise TypeError(
+                "Reconciler must return a ReconciliationResult."
+            )
+
+        self.reconciliation_results[action.action_id] = result
+
+        return result
+
     def update_blocked_actions(self, plan: TaskPlan):
         blocked_actions = self.planner.get_blocked_actions(plan)
 
@@ -114,6 +151,7 @@ class TaskOrchestrator:
                 "Cannot resume an interrupted task plan without "
                 "reconciling the robot's physical state."
             )
+
         issues = self.planner.validate(plan)
 
         if issues:
