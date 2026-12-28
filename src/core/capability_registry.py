@@ -34,3 +34,11 @@ class CapabilityRegistry:
         target = target.strip()
 
         return target in self._capabilities.get(capability, set())
+
+    def list_capabilities(self) -> dict[str, list[str]]:
+        """Return a deterministic snapshot of registered capabilities."""
+
+        return {
+            capability: sorted(targets)
+            for capability, targets in sorted(self._capabilities.items())
+        }

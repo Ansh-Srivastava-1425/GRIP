@@ -1,0 +1,238 @@
+import logging
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from src.api.schemas import (
+    APIErrorDetail,
+    APIErrorResponse,
+    CapabilityListResponse,
+    CapabilityResponse,
+    HealthResponse,
+    SystemInfoResponse,
+    TaskActionResponse,
+    TaskDependencyResponse,
+    TaskDetailResponse,
+    TaskListResponse,
+    TaskSummaryResponse,
+)
+from src.application.runtime import (
+    ApplicationRuntime,
+    create_application_runtime,
+)
+
+
+logger = logging.getLogger(__name__)
+
+
+def create_app(
+    runtime: ApplicationRuntime | None = None,
+) -> FastAPI:
+    """Create the GRIP HTTP API with an explicitly shared runtime."""
+
+    application_runtime = (
+        runtime
+        if runtime is not None
+        else create_application_runtime()
+    )
+
+    app = FastAPI(
+        title="GRIP API",
+        description="HTTP API for the General Robotics Intelligence Platform.",
+        version=application_runtime.settings.version,
+    )
+
+    app.state.runtime = application_runtime
+
+    @app.exception_handler(StarletteHTTPException)
+    async def handle_http_exception(
+        request: Request,
+        exc: StarletteHTTPException,
+    ) -> JSONResponse:
+        """Return HTTP errors using the documented API error envelope."""
+
+        if exc.status_code == 404:
+            code = "RESOURCE_NOT_FOUND"
+            message = "The requested resource was not found."
+        else:
+            code = "HTTP_ERROR"
+            message = "The request could not be completed."
+
+        error = APIErrorResponse(
+            error=APIErrorDetail(
+                code=code,
+                message=message,
+            )
+        )
+
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=error.model_dump(),
+            headers=exc.headers,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_validation_error(
+        request: Request,
+        exc: RequestValidationError,
+    ) -> JSONResponse:
+        """Return a safe, standardized request-validation error."""
+
+        error = APIErrorResponse(
+            error=APIErrorDetail(
+                code="VALIDATION_ERROR",
+                message="The request contains invalid or missing data.",
+            )
+        )
+
+        return JSONResponse(
+            status_code=422,
+            content=error.model_dump(),
+        )
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(
+        request: Request,
+        exc: Exception,
+    ) -> JSONResponse:
+        """Hide internal exception details from API clients."""
+
+        logger.error(
+            "Unexpected API error while handling %s %s",
+            request.method,
+            request.url.path,
+            exc_info=True,
+        )
+
+        error = APIErrorResponse(
+            error=APIErrorDetail(
+                code="INTERNAL_SERVER_ERROR",
+                message="An unexpected internal error occurred.",
+            )
+        )
+
+        return JSONResponse(
+            status_code=500,
+            content=error.model_dump(),
+        )
+
+    @app.get(
+        "/api/v1/health",
+        response_model=HealthResponse,
+        tags=["System"],
+    )
+    def health_check() -> HealthResponse:
+        """Report whether the HTTP API is available."""
+
+        return HealthResponse(status="ok")
+
+    @app.get(
+        "/api/v1/system",
+        response_model=SystemInfoResponse,
+        tags=["System"],
+    )
+    def get_system_information() -> SystemInfoResponse:
+        """Return application configuration information."""
+
+        settings = app.state.runtime.settings
+
+        return SystemInfoResponse(
+            name=settings.name,
+            version=settings.version,
+            environment=settings.environment,
+        )
+
+    @app.get(
+        "/api/v1/capabilities",
+        response_model=CapabilityListResponse,
+        tags=["Capabilities"],
+    )
+    def list_capabilities() -> CapabilityListResponse:
+        """Return capabilities registered with the application."""
+
+        registered = app.state.runtime.capability_registry.list_capabilities()
+
+        items = [
+            CapabilityResponse(
+                name=name,
+                targets=targets,
+            )
+            for name, targets in registered.items()
+        ]
+
+        return CapabilityListResponse(
+            items=items,
+            total=len(items),
+        )
+
+    @app.get(
+        "/api/v1/tasks",
+        response_model=TaskListResponse,
+        tags=["Tasks"],
+    )
+    def list_tasks() -> TaskListResponse:
+        """Return summaries of all application-owned task plans."""
+
+        plans = app.state.runtime.task_repository.list_all()
+
+        items = [
+            TaskSummaryResponse(
+                task_id=plan.task_id,
+                user_instruction=plan.user_instruction,
+                status=plan.status.value,
+                action_count=len(plan.actions),
+            )
+            for plan in plans
+        ]
+
+        return TaskListResponse(
+            items=items,
+            total=len(items),
+        )
+
+    @app.get(
+        "/api/v1/tasks/{task_id}",
+        response_model=TaskDetailResponse,
+        tags=["Tasks"],
+    )
+    def get_task(task_id: str) -> TaskDetailResponse:
+        """Return a dashboard-safe representation of one task plan."""
+
+        plan = app.state.runtime.task_repository.get(task_id)
+
+        if plan is None:
+            raise HTTPException(
+                status_code=404,
+                detail="The requested task was not found.",
+            )
+
+        actions = [
+            TaskActionResponse(
+                action_id=action.action_id,
+                capability=action.capability,
+                target=action.target,
+                status=action.status.value,
+                failure_reason=action.failure_reason,
+            )
+            for action in plan.actions
+        ]
+
+        dependencies = [
+            TaskDependencyResponse(
+                prerequisite_action_id=dependency.prerequisite_action_id,
+                dependent_action_id=dependency.dependent_action_id,
+            )
+            for dependency in plan.graph.dependencies
+        ]
+
+        return TaskDetailResponse(
+            task_id=plan.task_id,
+            user_instruction=plan.user_instruction,
+            status=plan.status.value,
+            actions=actions,
+            dependencies=dependencies,
+        )
+
+    return app

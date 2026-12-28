@@ -17,7 +17,18 @@ const navigation = [
   { label: 'Safety & Recovery', icon: ShieldCheck },
 ]
 
-function Sidebar({ activePage, onNavigate }) {
+function Sidebar({ activePage, onNavigate, apiStatus = 'loading' }) {
+  const statusLabels = {
+    loading: 'Connecting',
+    connected: 'Connected',
+    disconnected: 'Disconnected',
+  }
+
+  const statusDescriptions = {
+    loading: 'Checking GRIP HTTP API availability.',
+    connected: 'HTTP API is responding. Robot connectivity is not verified.',
+    disconnected: 'Unable to reach the GRIP HTTP API.',
+  }
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -56,9 +67,6 @@ function Sidebar({ activePage, onNavigate }) {
           >
             <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
             <span>{label}</span>
-            {label === 'Safety & Recovery' && (
-              <span className="nav-alert">1</span>
-            )}
           </button>
         ))}
       </nav>
@@ -66,11 +74,11 @@ function Sidebar({ activePage, onNavigate }) {
       <div className="sidebar-bottom">
         <div className="sidebar-system">
           <div className="system-indicator">
-            <span className="system-dot" />
-            <span>Core status</span>
-            <strong>Demo</strong>
+            <span className={`system-dot api-status-dot api-status-${apiStatus}`} />
+            <span>API status</span>
+            <strong>{statusLabels[apiStatus]}</strong>
           </div>
-          <p>Backend connection not configured.</p>
+          <p>{statusDescriptions[apiStatus]}</p>
         </div>
 
         <div className="sidebar-footer">

@@ -49,8 +49,8 @@ def test_empty_target_registration_is_rejected():
         registry.register(
             capability="device_control",
             targets=[],
-        
         )
+
 
 def test_capability_and_target_whitespace_is_normalized():
     registry = CapabilityRegistry()
@@ -85,4 +85,37 @@ def test_duplicate_registration_does_not_duplicate_targets():
 
     assert registry.supports("device_control", "living_room_light")
     assert registry.supports("device_control", "bedroom_light")
-    assert len(registry._capabilities["device_control"]) == 2   
+    assert registry.list_capabilities() == {
+        "device_control": ["bedroom_light", "living_room_light"],
+    }
+
+
+def test_list_capabilities_returns_sorted_snapshot():
+    registry = CapabilityRegistry()
+
+    registry.register("navigation", ["z_kitchen", "a_hallway"])
+    registry.register("device_control", ["bedroom_light", "living_room_light"])
+
+    assert registry.list_capabilities() == {
+        "device_control": ["bedroom_light", "living_room_light"],
+        "navigation": ["a_hallway", "z_kitchen"],
+    }
+
+
+def test_list_capabilities_returns_independent_snapshot():
+    registry = CapabilityRegistry()
+    registry.register("device_control", ["living_room_light"])
+
+    snapshot = registry.list_capabilities()
+    snapshot["device_control"].append("unknown_device")
+    snapshot["new_capability"] = ["unknown_target"]
+
+    assert registry.list_capabilities() == {
+        "device_control": ["living_room_light"],
+    }
+
+
+def test_list_capabilities_returns_empty_dictionary_when_unconfigured():
+    registry = CapabilityRegistry()
+
+    assert registry.list_capabilities() == {}

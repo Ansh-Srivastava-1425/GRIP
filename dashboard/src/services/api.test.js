@@ -1,0 +1,151 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { ApiError, gripApi } from './api.js'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+function mockResponse(payload, { ok = true, status = 200 } = {}) {
+  return {
+    ok,
+    status,
+    json: vi.fn().mockResolvedValue(payload),
+  }
+}
+
+describe('GRIP API client', () => {
+  it('retrieves API health information', async () => {
+    const response = mockResponse({ status: 'ok' })
+    const fetchMock = vi.fn().mockResolvedValue(response)
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(gripApi.getHealth()).resolves.toEqual({
+      status: 'ok',
+    })
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/health', {
+      headers: { Accept: 'application/json' },
+    })
+  })
+
+  it('retrieves system information', async () => {
+    const response = mockResponse({
+      name: 'GRIP',
+      version: '0.2.0',
+      environment: 'development',
+    })
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+
+    await expect(gripApi.getSystemInfo()).resolves.toEqual({
+      name: 'GRIP',
+      version: '0.2.0',
+      environment: 'development',
+    })
+  })
+
+  it('retrieves capabilities and task collections', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(mockResponse({ items: [], total: 0 }))
+      .mockResolvedValueOnce(mockResponse({ items: [], total: 0 }))
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(gripApi.getCapabilities()).resolves.toEqual({
+      items: [],
+      total: 0,
+    })
+
+    await expect(gripApi.getTasks()).resolves.toEqual({
+      items: [],
+      total: 0,
+    })
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/capabilities',
+      '/api/v1/tasks',
+    ])
+  })
+
+  it('retrieves an individual task using an encoded task ID', async () => {
+    const task = {
+      task_id: 'task/123',
+      user_instruction: 'Move the object',
+      status: 'validated',
+      actions: [],
+      dependencies: [],
+    }
+
+    const fetchMock = vi.fn().mockResolvedValue(mockResponse(task))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(gripApi.getTask('task/123')).resolves.toEqual(task)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/tasks/task%2F123',
+      { headers: { Accept: 'application/json' } },
+    )
+  })
+
+  it('rejects an empty task ID before making a request', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(() => gripApi.getTask('  ')).toThrow(TypeError)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('converts network failures into ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('Connection refused')),
+    )
+
+    await expect(gripApi.getHealth()).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'NETWORK_ERROR',
+      status: null,
+      message: 'Unable to connect to the GRIP API.',
+    })
+  })
+
+  it('parses standardized API error responses', async () => {
+    const response = mockResponse(
+      {
+        error: {
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'The requested resource was not found.',
+        },
+      },
+      { ok: false, status: 404 },
+    )
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+
+    await expect(gripApi.getTask('missing-task')).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'RESOURCE_NOT_FOUND',
+      status: 404,
+      message: 'The requested resource was not found.',
+    })
+  })
+
+  it('handles invalid JSON responses', async () => {
+    const response = {
+      ok: true,
+      status: 200,
+      json: vi.fn().mockRejectedValue(new SyntaxError('Invalid JSON')),
+    }
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+
+    await expect(gripApi.getHealth()).rejects.toBeInstanceOf(ApiError)
+
+    await expect(gripApi.getHealth()).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE',
+      status: 200,
+    })
+  })
+})

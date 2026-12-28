@@ -1,42 +1,141 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { gripApi } from './services/api.js'
 import App from './App.jsx'
 
+vi.mock('./services/api.js', () => ({
+  gripApi: {
+    getHealth: vi.fn(),
+    getSystemInfo: vi.fn(),
+    getCapabilities: vi.fn(),
+    getTasks: vi.fn(),
+  },
+}))
+
+const mockDashboardData = {
+  health: { status: 'ok' },
+  system: {
+    name: 'GRIP',
+    version: '0.2.0',
+    environment: 'development',
+  },
+  capabilities: {
+    items: [{ name: 'move_to', targets: ['mobile_robot'] }],
+    total: 1,
+  },
+  tasks: {
+    items: [
+      {
+        task_id: 'task-1',
+        user_instruction: 'Move to the kitchen',
+        status: 'completed',
+        action_count: 1,
+      },
+    ],
+    total: 1,
+  },
+}
+
+function mockSuccessfulApi() {
+  gripApi.getHealth.mockResolvedValue(mockDashboardData.health)
+  gripApi.getSystemInfo.mockResolvedValue(mockDashboardData.system)
+  gripApi.getCapabilities.mockResolvedValue(mockDashboardData.capabilities)
+  gripApi.getTasks.mockResolvedValue(mockDashboardData.tasks)
+}
+
 describe('GRIP dashboard', () => {
-  it('renders the system overview and its main sections', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockSuccessfulApi()
+  })
+
+  it('shows the loading state while API requests are pending', () => {
+    gripApi.getHealth.mockReturnValue(new Promise(() => {}))
+    gripApi.getSystemInfo.mockReturnValue(new Promise(() => {}))
+    gripApi.getCapabilities.mockReturnValue(new Promise(() => {}))
+    gripApi.getTasks.mockReturnValue(new Promise(() => {}))
+
     render(<App />)
 
+    expect(screen.getByText('CONNECTING TO API')).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'System Overview' }),
-    ).toBeInTheDocument()
-
-    expect(
-      screen.getByRole('heading', { name: 'Robot Fleet' }),
-    ).toBeInTheDocument()
-
-    expect(
-      screen.getByRole('heading', { name: 'Recent Activity' }),
-    ).toBeInTheDocument()
-
-    expect(
-      screen.getByRole('heading', { name: 'Safety & Recovery' }),
+      screen.getByText('System information is currently unavailable.'),
     ).toBeInTheDocument()
   })
 
-  it('clearly identifies dashboard values as demonstration data', () => {
+  it('renders live system, capability, and task data when connected', async () => {
     render(<App />)
 
-    expect(screen.getByText('DEMO ENVIRONMENT')).toBeInTheDocument()
-    expect(screen.getByText('Simulation environment')).toBeInTheDocument()
+    expect(await screen.findByText('API CONNECTED')).toBeInTheDocument()
+
+    const systemPanel = screen.getByRole('heading', {
+      name: 'System Information',
+    }).closest('section')
+    expect(systemPanel).toHaveTextContent('GRIP')
+    expect(screen.getByText('0.2.0')).toBeInTheDocument()
+    expect(screen.getByText('development')).toBeInTheDocument()
 
     expect(
-      screen.getByText(/illustrative demo data/i),
+      screen.getByRole('heading', { name: 'Registered Capabilities' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('move_to')).toBeInTheDocument()
+    expect(screen.getByText('mobile_robot')).toBeInTheDocument()
+
+    expect(
+      screen.getByText('Move to the kitchen'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('completed')).toBeInTheDocument()
+  })
+
+  it('shows an API error when the health request fails', async () => {
+    gripApi.getHealth.mockRejectedValue(new Error('API offline'))
+
+    render(<App />)
+
+    expect(
+      await screen.findByText('API connection unavailable'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('API offline')).toBeInTheDocument()
+    expect(screen.getByText('API DISCONNECTED')).toBeInTheDocument()
+  })
+
+  it('keeps the API connected when a non-health resource request fails', async () => {
+    gripApi.getCapabilities.mockRejectedValue(
+      new Error('Capability service unavailable'),
+    )
+
+    render(<App />)
+
+    expect(await screen.findByText('API CONNECTED')).toBeInTheDocument()
+
+    expect(
+      screen.getByText('Capability information is currently unavailable.'),
     ).toBeInTheDocument()
 
     expect(
-      screen.getByText(/backend connectivity are not configured yet/i),
-    ).toBeInTheDocument()
+      screen.queryByText('API connection unavailable'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('refreshes all dashboard resources when requested', async () => {
+    render(<App />)
+
+    await waitFor(() => {
+      expect(gripApi.getHealth).toHaveBeenCalledTimes(1)
+      expect(gripApi.getSystemInfo).toHaveBeenCalledTimes(1)
+      expect(gripApi.getCapabilities).toHaveBeenCalledTimes(1)
+      expect(gripApi.getTasks).toHaveBeenCalledTimes(1)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /refresh data/i }))
+
+    await waitFor(() => {
+      expect(gripApi.getHealth).toHaveBeenCalledTimes(2)
+      expect(gripApi.getSystemInfo).toHaveBeenCalledTimes(2)
+      expect(gripApi.getCapabilities).toHaveBeenCalledTimes(2)
+      expect(gripApi.getTasks).toHaveBeenCalledTimes(2)
+    })
   })
 
   it('navigates to the Command Center placeholder', () => {
@@ -50,9 +149,7 @@ describe('GRIP dashboard', () => {
       screen.getByRole('heading', { name: 'Command Center' }),
     ).toBeInTheDocument()
 
-    expect(
-      screen.getByText('UNDER DEVELOPMENT'),
-    ).toBeInTheDocument()
+    expect(screen.getByText('UNDER DEVELOPMENT')).toBeInTheDocument()
 
     expect(
       screen.getByRole('button', { name: 'Command Center' }),

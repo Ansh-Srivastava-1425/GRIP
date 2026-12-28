@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bell, Workflow } from 'lucide-react'
 
+import { gripApi } from './services/api.js'
 import Sidebar from './components/layout/Sidebar.jsx'
 import OverviewPage from './features/overview/OverviewPage.jsx'
 import './App.css'
@@ -24,10 +25,84 @@ function ComingSoonPage({ page }) {
 
 function App() {
   const [activePage, setActivePage] = useState('Overview')
+  const [refreshKey, setRefreshKey] = useState(0)
+
+  const [dashboardData, setDashboardData] = useState({
+    status: 'loading',
+    system: null,
+    capabilities: null,
+    tasks: null,
+    error: null,
+  })
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadDashboardData() {
+      setDashboardData((current) => ({
+        ...current,
+        status: 'loading',
+        error: null,
+      }))
+
+      const results = await Promise.allSettled([
+        gripApi.getHealth(),
+        gripApi.getSystemInfo(),
+        gripApi.getCapabilities(),
+        gripApi.getTasks(),
+      ])
+
+      if (cancelled) {
+        return
+      }
+
+      const [health, system, capabilities, tasks] = results
+
+      const apiConnected =
+        health.status === 'fulfilled' &&
+        health.value.status === 'ok'
+
+      setDashboardData({
+        status: apiConnected ? 'connected' : 'disconnected',
+        system: system.status === 'fulfilled' ? system.value : null,
+        capabilities:
+          capabilities.status === 'fulfilled'
+            ? capabilities.value
+            : null,
+        tasks: tasks.status === 'fulfilled' ? tasks.value : null,
+        error:
+          apiConnected
+            ? null
+            : health.status === 'rejected'
+              ? health.reason.message
+              : 'The GRIP API health check returned an unexpected status.',
+      })
+    }
+
+    loadDashboardData()
+
+    return () => {
+      cancelled = true
+    }
+  }, [refreshKey])
+
+  function refreshDashboard() {
+    setRefreshKey((current) => current + 1)
+  }
+
+  const environmentLabel = {
+    loading: 'CONNECTING TO API',
+    connected: 'API CONNECTED',
+    disconnected: 'API DISCONNECTED',
+  }[dashboardData.status]
 
   return (
     <div className="app-shell">
-      <Sidebar activePage={activePage} onNavigate={setActivePage} />
+      <Sidebar
+        activePage={activePage}
+        onNavigate={setActivePage}
+        apiStatus={dashboardData.status}
+      />
 
       <main className="main-area">
         <header className="topbar">
@@ -40,7 +115,7 @@ function App() {
           <div className="topbar-actions">
             <span className="environment-badge">
               <span />
-              DEMO ENVIRONMENT
+              {environmentLabel}
             </span>
             <div className="topbar-divider" />
             <div className="notification-indicator" aria-label="Notifications">
@@ -52,7 +127,10 @@ function App() {
 
         <div className="page-content">
           {activePage === 'Overview' ? (
-            <OverviewPage />
+            <OverviewPage
+              data={dashboardData}
+              onRefresh={refreshDashboard}
+            />
           ) : (
             <ComingSoonPage page={activePage} />
           )}
