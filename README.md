@@ -2,60 +2,206 @@
 
 **One Intelligence. Multiple Robots. Infinite Possibilities.**
 
-GRIP is an ambitious AI-powered robotics software platform designed to give robotic systems the ability to understand human instructions, perceive their surroundings, reason about tasks, plan actions, and execute them safely.
+GRIP is an AI-powered robotics software platform designed to help robotic systems understand human instructions, perceive their surroundings, reason about tasks, plan actions, and execute them safely.
 
-The long-term vision is to develop a modular, robot-independent intelligence layer that can work across different robotic platforms and environments.
+Its long-term vision is to provide a modular, robot-independent intelligence layer that can operate across different robotic platforms and environments.
 
-## Vision
+---
 
-Today's robotic systems often rely on specialised software, predefined workflows, and platform-specific integrations.
+## Project Vision
 
-GRIP aims to explore a more general approach: a shared intelligence platform that can interpret human intent, understand environmental context, coordinate available robotic capabilities, and adapt when conditions change.
+GRIP aims to develop a shared intelligence platform that can:
 
-## Core Capabilities
+- Interpret natural-language instructions.
+- Understand environmental context.
+- Represent tasks and their dependencies.
+- Plan actions using available robot capabilities.
+- Validate plans before execution.
+- Coordinate task execution.
+- Monitor execution and handle interruptions safely.
+- Eventually coordinate multiple robotic systems.
 
-- **Natural Language Understanding:** Interpret human instructions and convert them into structured tasks.
-- **Environmental Perception:** Understand objects, people, spatial relationships, and surroundings.
-- **World Modelling:** Maintain a representation of the environment and its changing state.
-- **Intelligent Task Planning:** Break complex instructions into smaller executable actions.
-- **Robot Capability Management:** Match tasks with the capabilities of available robots.
-- **Safety and Validation:** Check whether proposed actions are feasible and permitted.
-- **Autonomous Execution:** Coordinate robotic actions through appropriate robotics frameworks.
-- **Monitoring and Recovery:** Detect failures, update the world model, and replan when necessary.
-- **Multi-Robot Coordination:** Eventually support multiple robotic systems working together.
+The initial development environment is a simulated smart home, with the architecture designed to support broader robotics applications.
 
-## Initial Development Environment
+## Current Development Status
 
-The first development and testing environment will be a simulated smart home.
+**Development branch:** `dev`
 
-For example:
+**Current milestone:** GRIP v0.2 — Backend Integration and Operations Dashboard.
 
-> Find the red book on the living-room table, place it on the bookshelf, and turn off the living-room lights.
+The current implementation includes:
 
-GRIP should interpret the instruction, understand the environment, plan the required actions, validate them, execute them through available systems, and verify the outcome.
+- Structured task and dependency graph models.
+- Rule-based task interpretation.
+- Task planning and orchestration foundations.
+- Execution-state management.
+- Interrupted-execution handling.
+- Robot-state reconciliation interfaces.
+- Conservative recovery policies.
+- A FastAPI backend with versioned, read-only endpoints.
+- A React-based operations dashboard connected to the backend.
 
-The home environment is our starting point, not the limit of the platform.
+The initial API exposes application health, system information, registered capabilities, and task information.
+
+**Important:** GRIP does not currently provide verified physical robot connectivity, live robot telemetry, or dashboard-based robot control.
+
+## Architecture Overview
+
+GRIP follows a modular architecture:
+
+| Layer | Responsibility |
+|---|---|
+| Core | Task models, planning, validation, orchestration and recovery |
+| Application | Runtime management and task repository |
+| API | HTTP endpoints, request handling and response serialization |
+| Dashboard | Operations interface and application-state visibility |
+| AI | Natural-language and future LLM integrations |
+| Robotics and Simulation | Future robot adapters and simulated execution |
+
+The backend API is currently read-only. Robot execution and safety-sensitive operations are not exposed through dashboard endpoints.
 
 ## Technology Stack
 
-The planned technology stack includes:
+### Backend
+- Python
+- FastAPI
+- Pydantic
+- Uvicorn
+- Pytest
 
-- C++ and Python
+### Frontend
+- React
+- JavaScript
+- Vite
+- Vitest
+- React Testing Library
+- ESLint
+
+### Planned Robotics and AI Technologies
+- C++
 - ROS 2
 - Gazebo
-- OpenCV and computer vision
+- OpenCV
 - Machine learning and AI models
 - Large Language Models
 - Navigation and motion planning
 - MQTT and smart-device integrations
-- FastAPI and supporting backend technologies
-- Docker and GitHub Actions
 
-Technologies will be introduced as the project develops.
+## Repository Structure
+
+```text
+GRIP/
+├── config/                  # Application configuration
+├── dashboard/               # React operations dashboard
+│   └── src/
+│       ├── app/
+│       ├── components/
+│       ├── data/
+│       ├── features/
+│       ├── services/
+│       ├── styles/
+│       └── test/
+├── docs/
+│   ├── architecture/        # Architecture and API documentation
+│   └── decisions/           # Architecture decisions
+├── examples/                # Project examples
+├── scripts/                 # Development scripts
+├── src/
+│   ├── ai/
+│   ├── api/                 # FastAPI application and schemas
+│   ├── application/         # Runtime and application services
+│   ├── core/                # Core robotics intelligence
+│   ├── integrations/
+│   ├── perception/
+│   ├── robotics/
+│   └── simulation/
+├── tests/
+│   ├── integration/
+│   └── unit/
+├── requirements.txt
+├── README.md
+└── .gitignore
+```
+
+## Getting Started
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/Ansh-Srivastava-1425/GRIP.git
+cd GRIP
+```
+
+### 2. Set up the Python environment
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+### 3. Start the backend API
+
+```bash
+.venv/bin/python -m uvicorn src.api.app:create_app \
+  --factory \
+  --host 127.0.0.1 \
+  --port 8000
+```
+
+The backend will be available at:
+
+`http://127.0.0.1:8000`
+
+API documentation is available through FastAPI's generated OpenAPI interface when the application is running.
+
+### 4. Start the dashboard
+
+Open another terminal:
+
+```bash
+cd dashboard
+npm ci
+npm run dev
+```
+
+The Vite development server will display the local dashboard URL in the terminal.
+
+The dashboard expects the backend API to be available through its configured development proxy.
+
+## Testing
+
+### Backend tests
+
+From the repository root:
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q
+```
+
+### Frontend tests
+
+From the dashboard directory:
+
+```bash
+npm test -- --run
+```
+
+### Frontend linting
+
+```bash
+npm run lint
+```
+
+### Production build
+
+```bash
+npm run build
+```
 
 ## Development Philosophy
 
-GRIP will be developed incrementally, with an emphasis on:
+GRIP is developed with an emphasis on:
 
 1. Modular and maintainable architecture.
 2. Robot-independent interfaces wherever practical.
@@ -64,37 +210,36 @@ GRIP will be developed incrementally, with an emphasis on:
 5. Closed-loop execution and feedback.
 6. Reproducible testing and simulation.
 7. Clear documentation and measurable progress.
+8. Disciplined version control and engineering practices.
 
-AI-generated plans must never directly bypass safety validation or robot control constraints.
+AI-generated plans must never bypass safety validation or robot-control constraints.
 
-## Project Status
+## Safety Principles
 
-**Current stage:** Initial development and architecture setup.
+- Invalid task plans must not proceed to execution.
+- Interrupted execution must be distinguished from ordinary failure.
+- Unknown physical outcomes must remain explicitly unknown.
+- Recovery recommendations must not automatically become execution commands.
+- Human approval requirements must not be bypassed.
+- Simulated robot activity must not be represented as verified physical connectivity.
 
-The first milestones are to establish the software foundation, develop core task representations, and build a small working prototype before expanding into robotics simulation and autonomous execution.
+## Planned Development
 
-## Repository Structure
+Future development may include:
 
-```text
-GRIP/
-├── config/
-├── docs/
-│   ├── architecture/
-│   └── decisions/
-├── scripts/
-├── simulation/
-├── src/
-│   ├── core/
-│   ├── perception/
-│   ├── robotics/
-│   └── integrations/
-├── tests/
-│   ├── integration/
-│   └── unit/
-├── README.md
-└── .gitignore
-```
+- Persistent task storage.
+- Authentication and authorization.
+- Robot adapters and verified physical connectivity.
+- Robotics simulation integration.
+- Perception and world modelling.
+- AI-assisted task interpretation and planning.
+- Event streaming and live operational monitoring.
+- Multi-robot coordination.
 
-## Long-Term Goal
+These capabilities will be introduced incrementally with explicit architectural and safety requirements.
 
-Build a reliable, extensible intelligence platform capable of helping different robotic systems understand, plan, and perform useful real-world tasks.
+---
+
+**GRIP — General Robotics Intelligence Platform**
+
+Building toward reliable, extensible and safe robotic intelligence.

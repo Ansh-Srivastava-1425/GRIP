@@ -1,5 +1,7 @@
+
 import {
   Activity,
+  AlertTriangle,
   CheckCircle2,
   Clock3,
   Cpu,
@@ -69,6 +71,8 @@ function OverviewPage({ data, onRefresh }) {
     },
   ]
 
+  const resourceErrors = data.resourceErrors ?? []
+
   return (
     <>
       <section className="page-heading">
@@ -97,7 +101,23 @@ function OverviewPage({ data, onRefresh }) {
           <XCircle size={18} />
           <div>
             <strong>API connection unavailable</strong>
-            <p>{data.error ?? 'Unable to retrieve API health information.'}</p>
+            <p>
+              {data.error ??
+                'Unable to retrieve API health information.'}
+            </p>
+          </div>
+        </section>
+      )}
+
+      {resourceErrors.length > 0 && (
+        <section className="overview-warning" role="alert">
+          <AlertTriangle size={18} />
+          <div>
+            <strong>Some dashboard data is unavailable</strong>
+            <p>
+              Unable to load: {resourceErrors.join(', ')}.
+              Other available information is still displayed.
+            </p>
           </div>
         </section>
       )}
@@ -146,7 +166,9 @@ function OverviewPage({ data, onRefresh }) {
             <p>Operations and targets currently registered with GRIP</p>
           </div>
           <span className="section-count">
-            {data.capabilities ? `${data.capabilities.total} CAPABILITIES` : 'UNAVAILABLE'}
+            {data.capabilities
+              ? `${data.capabilities.total} CAPABILITIES`
+              : 'UNAVAILABLE'}
           </span>
         </div>
 

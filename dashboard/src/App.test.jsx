@@ -1,3 +1,4 @@
+
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -72,6 +73,7 @@ describe('GRIP dashboard', () => {
     const systemPanel = screen.getByRole('heading', {
       name: 'System Information',
     }).closest('section')
+
     expect(systemPanel).toHaveTextContent('GRIP')
     expect(screen.getByText('0.2.0')).toBeInTheDocument()
     expect(screen.getByText('development')).toBeInTheDocument()
@@ -79,13 +81,15 @@ describe('GRIP dashboard', () => {
     expect(
       screen.getByRole('heading', { name: 'Registered Capabilities' }),
     ).toBeInTheDocument()
+
     expect(screen.getByText('move_to')).toBeInTheDocument()
     expect(screen.getByText('mobile_robot')).toBeInTheDocument()
+    expect(screen.getByText('Move to the kitchen')).toBeInTheDocument()
+    expect(screen.getByText('completed')).toBeInTheDocument()
 
     expect(
-      screen.getByText('Move to the kitchen'),
-    ).toBeInTheDocument()
-    expect(screen.getByText('completed')).toBeInTheDocument()
+      screen.queryByText('Some dashboard data is unavailable'),
+    ).not.toBeInTheDocument()
   })
 
   it('shows an API error when the health request fails', async () => {
@@ -96,11 +100,12 @@ describe('GRIP dashboard', () => {
     expect(
       await screen.findByText('API connection unavailable'),
     ).toBeInTheDocument()
+
     expect(screen.getByText('API offline')).toBeInTheDocument()
     expect(screen.getByText('API DISCONNECTED')).toBeInTheDocument()
   })
 
-  it('keeps the API connected when a non-health resource request fails', async () => {
+  it('keeps the API connected and warns when capabilities fail', async () => {
     gripApi.getCapabilities.mockRejectedValue(
       new Error('Capability service unavailable'),
     )
@@ -110,12 +115,72 @@ describe('GRIP dashboard', () => {
     expect(await screen.findByText('API CONNECTED')).toBeInTheDocument()
 
     expect(
+      await screen.findByText('Some dashboard data is unavailable'),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByText(
+        /Unable to load: Capabilities/,
+      ),
+    ).toBeInTheDocument()
+
+    expect(
       screen.getByText('Capability information is currently unavailable.'),
     ).toBeInTheDocument()
 
     expect(
+      screen.getByRole('heading', { name: 'System Information' })
+        .closest('section'),
+    ).toHaveTextContent('GRIP')
+    expect(screen.getByText('Move to the kitchen')).toBeInTheDocument()
+
+    expect(
       screen.queryByText('API connection unavailable'),
     ).not.toBeInTheDocument()
+  })
+
+  it('warns when system information fails but other resources remain available', async () => {
+    gripApi.getSystemInfo.mockRejectedValue(
+      new Error('System service unavailable'),
+    )
+
+    render(<App />)
+
+    expect(
+      await screen.findByText('Some dashboard data is unavailable'),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByText(/Unable to load: System information/),
+    ).toBeInTheDocument()
+
+    expect(screen.getByText('move_to')).toBeInTheDocument()
+    expect(screen.getByText('Move to the kitchen')).toBeInTheDocument()
+    expect(await screen.findByText('API CONNECTED')).toBeInTheDocument()
+  })
+
+  it('warns when task information fails but other resources remain available', async () => {
+    gripApi.getTasks.mockRejectedValue(
+      new Error('Task service unavailable'),
+    )
+
+    render(<App />)
+
+    expect(
+      await screen.findByText('Some dashboard data is unavailable'),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByText(/Unable to load: Tasks/),
+    ).toBeInTheDocument()
+
+    expect(screen.getByText('move_to')).toBeInTheDocument()
+
+    expect(
+      screen.getByText('Task information is currently unavailable.'),
+    ).toBeInTheDocument()
+
+    expect(await screen.findByText('API CONNECTED')).toBeInTheDocument()
   })
 
   it('refreshes all dashboard resources when requested', async () => {

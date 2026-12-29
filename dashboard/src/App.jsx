@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react'
 import { Bell, Workflow } from 'lucide-react'
 
@@ -32,6 +33,7 @@ function App() {
     system: null,
     capabilities: null,
     tasks: null,
+    resourceErrors: [],
     error: null,
   })
 
@@ -43,6 +45,7 @@ function App() {
         ...current,
         status: 'loading',
         error: null,
+        resourceErrors: [],
       }))
 
       const results = await Promise.allSettled([
@@ -62,14 +65,43 @@ function App() {
         health.status === 'fulfilled' &&
         health.value.status === 'ok'
 
+      const resourceErrors = [
+        {
+          name: 'System information',
+          result: system,
+        },
+        {
+          name: 'Capabilities',
+          result: capabilities,
+        },
+        {
+          name: 'Tasks',
+          result: tasks,
+        },
+      ]
+        .filter(({ result }) => result.status === 'rejected')
+        .map(({ name }) => name)
+
       setDashboardData({
         status: apiConnected ? 'connected' : 'disconnected',
-        system: system.status === 'fulfilled' ? system.value : null,
+
+        system:
+          system.status === 'fulfilled'
+            ? system.value
+            : null,
+
         capabilities:
           capabilities.status === 'fulfilled'
             ? capabilities.value
             : null,
-        tasks: tasks.status === 'fulfilled' ? tasks.value : null,
+
+        tasks:
+          tasks.status === 'fulfilled'
+            ? tasks.value
+            : null,
+
+        resourceErrors,
+
         error:
           apiConnected
             ? null
@@ -117,8 +149,13 @@ function App() {
               <span />
               {environmentLabel}
             </span>
+
             <div className="topbar-divider" />
-            <div className="notification-indicator" aria-label="Notifications">
+
+            <div
+              className="notification-indicator"
+              aria-label="Notifications"
+            >
               <Bell size={18} />
               <span />
             </div>

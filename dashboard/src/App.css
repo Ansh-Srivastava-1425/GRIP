@@ -1014,15 +1014,15 @@
 }
 
 /* Live API connection status */
-.api-status-connected {
+.system-indicator .api-status-connected {
   background: var(--color-success) !important;
 }
 
-.api-status-loading {
+.system-indicator .api-status-loading {
   background: var(--color-warning) !important;
 }
 
-.api-status-disconnected {
+.system-indicator .api-status-disconnected {
   background: var(--color-danger) !important;
 }
 
@@ -1079,23 +1079,36 @@
   }
 }
 
-.overview-error {
+
+.overview-error,
+.overview-warning {
   display: flex;
   align-items: flex-start;
   gap: 12px;
   padding: 14px 16px;
   margin-bottom: 20px;
-  color: var(--color-danger);
-  background: rgba(240, 113, 120, 0.07);
-  border: 1px solid rgba(240, 113, 120, 0.2);
   border-radius: var(--radius-medium);
 }
 
-.overview-error strong {
+.overview-error {
+  color: var(--color-danger);
+  background: rgba(240, 113, 120, 0.07);
+  border: 1px solid rgba(240, 113, 120, 0.2);
+}
+
+.overview-warning {
+  color: var(--color-warning);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+}
+
+.overview-error strong,
+.overview-warning strong {
   font-size: 12px;
 }
 
-.overview-error p {
+.overview-error p,
+.overview-warning p {
   margin-top: 4px;
   color: var(--color-text-secondary);
   font-size: 11px;
