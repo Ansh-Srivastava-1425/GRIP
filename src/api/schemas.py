@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.core.task_models import TaskStatus
 
@@ -14,6 +14,19 @@ class APIResponseModel(BaseModel):
     )
 
 
+class TaskPlanRequest(APIResponseModel):
+    """Natural-language task planning request."""
+
+    instruction: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("instruction", mode="before")
+    @classmethod
+    def normalize_instruction(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+        return value
+
+
 class HealthResponse(APIResponseModel):
     """API availability response."""
 
@@ -21,30 +34,22 @@ class HealthResponse(APIResponseModel):
 
 
 class SystemInfoResponse(APIResponseModel):
-    """Public application configuration."""
-
     name: str
     version: str
     environment: str
 
 
 class CapabilityResponse(APIResponseModel):
-    """A registered capability and its supported targets."""
-
     name: str
     targets: tuple[str, ...]
 
 
 class CapabilityListResponse(APIResponseModel):
-    """Collection response for registered capabilities."""
-
     items: tuple[CapabilityResponse, ...]
     total: int
 
 
 class TaskSummaryResponse(APIResponseModel):
-    """Summary information for a task in collection responses."""
-
     task_id: str
     user_instruction: str
     status: TaskStatus
@@ -52,15 +57,11 @@ class TaskSummaryResponse(APIResponseModel):
 
 
 class TaskListResponse(APIResponseModel):
-    """Collection response for registered task plans."""
-
     items: tuple[TaskSummaryResponse, ...]
     total: int
 
 
 class TaskActionResponse(APIResponseModel):
-    """Dashboard-safe representation of a task action."""
-
     action_id: str
     capability: str
     target: str
@@ -69,15 +70,11 @@ class TaskActionResponse(APIResponseModel):
 
 
 class TaskDependencyResponse(APIResponseModel):
-    """Dependency relationship between two task actions."""
-
     prerequisite_action_id: str
     dependent_action_id: str
 
 
 class TaskDetailResponse(APIResponseModel):
-    """Detailed, read-only representation of a task plan."""
-
     task_id: str
     user_instruction: str
     status: TaskStatus
@@ -85,14 +82,27 @@ class TaskDetailResponse(APIResponseModel):
     dependencies: tuple[TaskDependencyResponse, ...]
 
 
-class APIErrorDetail(APIResponseModel):
-    """Standardized API error information."""
+class TaskValidationIssueResponse(APIResponseModel):
+    """Safe public representation of a plan validation issue."""
 
+    code: str
+    action_id: str | None
+
+
+class TaskValidationErrorDetail(APIResponseModel):
+    code: Literal["TASK_VALIDATION_FAILED"]
+    message: str
+    issues: tuple[TaskValidationIssueResponse, ...]
+
+
+class TaskValidationErrorResponse(APIResponseModel):
+    error: TaskValidationErrorDetail
+
+
+class APIErrorDetail(APIResponseModel):
     code: str
     message: str
 
 
 class APIErrorResponse(APIResponseModel):
-    """Standardized API error envelope."""
-
     error: APIErrorDetail

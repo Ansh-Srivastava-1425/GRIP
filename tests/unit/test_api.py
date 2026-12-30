@@ -1,7 +1,13 @@
+from unittest.mock import Mock
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from src.ai.llm_task_interpreter import (
+    LLMTaskInterpretationError,
+    LLMTaskInterpreter,
+)
 from src.api.app import create_app
 from src.api.schemas import (
     HealthResponse,
@@ -339,6 +345,25 @@ def test_openapi_documents_explicit_response_models_for_all_endpoints():
         )
         assert model_name in openapi["components"]["schemas"]
 
+    task_responses = openapi["paths"]["/api/v1/tasks"]["post"]["responses"]
+
+    assert task_responses["201"]["content"]["application/json"]["schema"]["$ref"] == (
+        "#/components/schemas/TaskDetailResponse"
+    )
+    validation_schema = (
+        task_responses["422"]["content"]["application/json"]["schema"]
+    )
+    assert {
+        reference["$ref"]
+        for reference in validation_schema["oneOf"]
+    } == {
+        "#/components/schemas/APIErrorResponse",
+        "#/components/schemas/TaskValidationErrorResponse",
+    }
+    assert task_responses["502"]["content"]["application/json"]["schema"]["$ref"] == (
+        "#/components/schemas/APIErrorResponse"
+    )
+
 
 def test_health_response_schema_accepts_only_ok_status():
     assert HealthResponse(status="ok").status == "ok"
@@ -355,7 +380,6 @@ def test_task_summary_schema_rejects_unknown_status():
             status="unknown",
             action_count=0,
         )
-
 
 
 def test_api_response_collections_are_immutable_and_serialize_as_json_arrays():
@@ -399,6 +423,13 @@ def test_api_response_collections_are_immutable_and_serialize_as_json_arrays():
         task_detail.dependencies,
     )
 
+    with pytest.raises(ValidationError):
+        CapabilityResponse(name="grasp", targets=["arm"], unexpected="value")
+
+    with pytest.raises(ValidationError):
+        capability.name = "modified"
+
+
     for collection in collections:
         with pytest.raises(AttributeError):
             collection.append(None)
@@ -412,3 +443,148 @@ def test_api_response_collections_are_immutable_and_serialize_as_json_arrays():
     task_json = task_detail.model_dump(mode="json")
     assert isinstance(task_json["actions"], list)
     assert isinstance(task_json["dependencies"], list)
+
+
+def create_task_planning_runtime(plan=None, interpreter_error=None):
+    interpreter = Mock(spec=LLMTaskInterpreter)
+
+    if interpreter_error is not None:
+        interpreter.interpret.side_effect = interpreter_error
+    else:
+        interpreter.interpret.return_value = plan
+
+    runtime = create_application_runtime(llm_interpreter=interpreter)
+    runtime.capability_registry.register(
+        "device_control",
+        ["living_room_light"],
+    )
+
+    return runtime, interpreter
+
+
+def create_api_test_plan(target="living_room_light"):
+    return TaskPlan(
+        task_id="task-api-001",
+        user_instruction="Turn off the living room light",
+        graph=TaskGraph(
+            actions={
+                "action-api-001": TaskAction(
+                    action_id="action-api-001",
+                    capability="device_control",
+                    target=target,
+                    parameters={"operation": "turn_off"},
+                )
+            }
+        ),
+    )
+
+
+def test_task_creation_endpoint_creates_and_returns_validated_plan():
+    plan = create_api_test_plan()
+    runtime, interpreter = create_task_planning_runtime(plan=plan)
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks",
+        json={"instruction": "  Turn off the living room light  "},
+    )
+
+    assert response.status_code == 201
+    assert response.json() == {
+        "task_id": "task-api-001",
+        "user_instruction": "Turn off the living room light",
+        "status": "validated",
+        "actions": [
+            {
+                "action_id": "action-api-001",
+                "capability": "device_control",
+                "target": "living_room_light",
+                "status": "pending",
+                "failure_reason": None,
+            }
+        ],
+        "dependencies": [],
+    }
+    interpreter.interpret.assert_called_once_with(
+        "Turn off the living room light"
+    )
+    assert runtime.task_repository.get("task-api-001") is plan
+    assert "parameters" not in response.text
+    assert "turn_off" not in response.text
+
+
+def test_task_creation_endpoint_returns_safe_validation_error():
+    plan = create_api_test_plan(target="unknown_device")
+    runtime, interpreter = create_task_planning_runtime(plan=plan)
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks",
+        json={"instruction": "Turn off the unknown device"},
+    )
+
+    assert response.status_code == 422
+    payload = response.json()
+    assert payload["error"]["code"] == "TASK_VALIDATION_FAILED"
+    assert payload["error"]["message"] == (
+        "The proposed task plan failed validation."
+    )
+    assert payload["error"]["issues"]
+    assert all(
+        issue["action_id"] == "action-api-001"
+        for issue in payload["error"]["issues"]
+    )
+    assert "unknown_device" not in response.text
+    assert runtime.task_repository.get("task-api-001") is None
+    interpreter.interpret.assert_called_once()
+
+
+def test_task_creation_endpoint_returns_safe_interpretation_error():
+    runtime, interpreter = create_task_planning_runtime(
+        interpreter_error=LLMTaskInterpretationError(
+            "sensitive interpreter detail"
+        )
+    )
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks",
+        json={"instruction": "Turn off the living room light"},
+    )
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "error": {
+            "code": "TASK_INTERPRETATION_FAILED",
+            "message": "The task instruction could not be interpreted.",
+        }
+    }
+    assert "sensitive interpreter detail" not in response.text
+    assert len(runtime.task_repository) == 0
+    interpreter.interpret.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "instruction",
+    ["", "   ", "x" * 2001],
+)
+def test_task_creation_endpoint_rejects_invalid_instructions(instruction):
+    runtime, interpreter = create_task_planning_runtime(
+        plan=create_api_test_plan()
+    )
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks",
+        json={"instruction": instruction},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "The request contains invalid or missing data.",
+        }
+    }
+    interpreter.interpret.assert_not_called()
+    assert len(runtime.task_repository) == 0

@@ -1,10 +1,11 @@
 import logging
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from src.ai.llm_task_interpreter import LLMTaskInterpretationError
 from src.api.schemas import (
     APIErrorDetail,
     APIErrorResponse,
@@ -16,15 +17,52 @@ from src.api.schemas import (
     TaskDependencyResponse,
     TaskDetailResponse,
     TaskListResponse,
+    TaskPlanRequest,
     TaskSummaryResponse,
+    TaskValidationErrorDetail,
+    TaskValidationErrorResponse,
+    TaskValidationIssueResponse,
 )
 from src.application.runtime import (
     ApplicationRuntime,
     create_application_runtime,
 )
+from src.application.task_service import TaskValidationError
+from src.core.task_models import TaskPlan
 
 
 logger = logging.getLogger(__name__)
+
+
+def _build_task_detail_response(plan: TaskPlan) -> TaskDetailResponse:
+    """Build the public, dashboard-safe representation of a task plan."""
+
+    actions = [
+        TaskActionResponse(
+            action_id=action.action_id,
+            capability=action.capability,
+            target=action.target,
+            status=action.status.value,
+            failure_reason=action.failure_reason,
+        )
+        for action in plan.actions
+    ]
+
+    dependencies = [
+        TaskDependencyResponse(
+            prerequisite_action_id=dependency.prerequisite_action_id,
+            dependent_action_id=dependency.dependent_action_id,
+        )
+        for dependency in plan.graph.dependencies
+    ]
+
+    return TaskDetailResponse(
+        task_id=plan.task_id,
+        user_instruction=plan.user_instruction,
+        status=plan.status.value,
+        actions=actions,
+        dependencies=dependencies,
+    )
 
 
 def create_app(
@@ -192,6 +230,84 @@ def create_app(
             total=len(items),
         )
 
+    @app.post(
+        "/api/v1/tasks",
+        response_model=TaskDetailResponse,
+        status_code=status.HTTP_201_CREATED,
+        responses={
+            422: {
+                "description": (
+                    "Invalid request data or a task plan that failed validation."
+                ),
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "oneOf": [
+                                {
+                                    "$ref": (
+                                        "#/components/schemas/"
+                                        "APIErrorResponse"
+                                    )
+                                },
+                                {
+                                    "$ref": (
+                                        "#/components/schemas/"
+                                        "TaskValidationErrorResponse"
+                                    )
+                                },
+                            ]
+                        }
+                    }
+                },
+            },
+            502: {"model": APIErrorResponse},
+        },
+        tags=["Tasks"],
+    )
+    def create_task(
+        request: TaskPlanRequest,
+    ) -> TaskDetailResponse | JSONResponse:
+        """Interpret and validate a task without executing it."""
+
+        try:
+            plan = app.state.runtime.task_service.plan_task(
+                request.instruction
+            )
+        except TaskValidationError as exc:
+            error = TaskValidationErrorResponse(
+                error=TaskValidationErrorDetail(
+                    code="TASK_VALIDATION_FAILED",
+                    message="The proposed task plan failed validation.",
+                    issues=[
+                        TaskValidationIssueResponse(
+                            code=issue.code,
+                            action_id=issue.action_id,
+                        )
+                        for issue in exc.issues
+                    ],
+                )
+            )
+
+            return JSONResponse(
+                status_code=422,
+                content=error.model_dump(mode="json"),
+            )
+
+        except LLMTaskInterpretationError:
+            error = APIErrorResponse(
+                error=APIErrorDetail(
+                    code="TASK_INTERPRETATION_FAILED",
+                    message="The task instruction could not be interpreted.",
+                )
+            )
+
+            return JSONResponse(
+                status_code=502,
+                content=error.model_dump(),
+            )
+
+        return _build_task_detail_response(plan)
+
     @app.get(
         "/api/v1/tasks/{task_id}",
         response_model=TaskDetailResponse,
@@ -208,31 +324,6 @@ def create_app(
                 detail="The requested task was not found.",
             )
 
-        actions = [
-            TaskActionResponse(
-                action_id=action.action_id,
-                capability=action.capability,
-                target=action.target,
-                status=action.status.value,
-                failure_reason=action.failure_reason,
-            )
-            for action in plan.actions
-        ]
-
-        dependencies = [
-            TaskDependencyResponse(
-                prerequisite_action_id=dependency.prerequisite_action_id,
-                dependent_action_id=dependency.dependent_action_id,
-            )
-            for dependency in plan.graph.dependencies
-        ]
-
-        return TaskDetailResponse(
-            task_id=plan.task_id,
-            user_instruction=plan.user_instruction,
-            status=plan.status.value,
-            actions=actions,
-            dependencies=dependencies,
-        )
+        return _build_task_detail_response(plan)
 
     return app
