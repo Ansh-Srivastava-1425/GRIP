@@ -1,3 +1,6 @@
+import math
+from urllib.parse import urlsplit
+
 import requests
 
 
@@ -28,17 +31,65 @@ class LLMClient:
         self,
         base_url: str = "http://localhost:11434",
         model: str = "qwen2.5:7b",
-        timeout: int = 60,
+        timeout: int | float = 60,
     ):
+        if not isinstance(base_url, str) or not base_url.strip():
+            raise ValueError("Base URL must be a non-empty string.")
+
+        if any(character.isspace() for character in base_url):
+            raise ValueError("Base URL cannot contain whitespace.")
+
+        try:
+            parsed_url = urlsplit(base_url)
+
+            if (
+                parsed_url.scheme not in {"http", "https"}
+                or not parsed_url.hostname
+                or parsed_url.username is not None
+                or parsed_url.password is not None
+                or parsed_url.query
+                or parsed_url.fragment
+            ):
+                raise ValueError
+
+            port = parsed_url.port
+
+            if port == 0:
+                raise ValueError
+
+        except ValueError as exc:
+            raise ValueError(
+                "Base URL must be a valid HTTP or HTTPS URL "
+                "without credentials, query parameters, or fragments, "
+                "and must use a valid port."
+            ) from exc
+
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError("Model name must be a non-empty string.")
+
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError("Timeout must be a positive finite number.")
+
         self.base_url = base_url.rstrip("/")
-        self.model = model
+        self.model = model.strip()
         self.timeout = timeout
 
     def generate(self, prompt: str, system_prompt: str | None = None) -> str:
         """Generate text using the configured Ollama model."""
 
-        if not prompt or not prompt.strip():
-            raise ValueError("Prompt cannot be empty.")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError("Prompt must be a non-empty string.")
+
+        if system_prompt is not None:
+            if not isinstance(system_prompt, str) or not system_prompt.strip():
+                raise ValueError(
+                    "System prompt must be None or a non-empty string."
+                )
 
         payload = {
             "model": self.model,
@@ -46,7 +97,7 @@ class LLMClient:
             "stream": False,
         }
 
-        if system_prompt:
+        if system_prompt is not None:
             payload["system"] = system_prompt
 
         try:
@@ -86,8 +137,8 @@ class LLMClient:
 
             generated_text = data["response"]
 
-            if not isinstance(generated_text, str):
-                raise ValueError("Response must be a string.")
+            if not isinstance(generated_text, str) or not generated_text.strip():
+                raise ValueError("Response must be a non-empty string.")
 
             return generated_text
 

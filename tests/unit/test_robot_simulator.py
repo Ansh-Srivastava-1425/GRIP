@@ -1,7 +1,54 @@
 import pytest
 
 from src.core.task_models import TaskAction
-from src.simulation.robot_simulator import RobotSimulator
+from src.simulation.robot_simulator import RobotSimulator, SimulationResult
+
+
+@pytest.mark.parametrize("succeeded", [None, 1, 0, "true"])
+def test_simulation_result_rejects_invalid_succeeded_value(succeeded):
+    with pytest.raises(ValueError, match="Succeeded must be a Boolean"):
+        SimulationResult(succeeded=succeeded, message="Completed.")
+
+
+@pytest.mark.parametrize("message", ["", "   ", None, 123])
+def test_simulation_result_rejects_invalid_message(message):
+    with pytest.raises(ValueError, match="Message must be a non-empty string"):
+        SimulationResult(succeeded=True, message=message)
+
+
+def test_simulation_result_is_immutable():
+    from dataclasses import FrozenInstanceError
+
+    result = SimulationResult(succeeded=True, message="Completed.")
+
+    with pytest.raises(FrozenInstanceError):
+        result.succeeded = False
+
+
+@pytest.mark.parametrize(
+    "simulation_delay",
+    [-1, -0.1, None, "1.0", True, float("nan"), float("inf"), -float("inf")],
+)
+def test_simulator_rejects_invalid_simulation_delay(simulation_delay):
+    with pytest.raises(
+        ValueError,
+        match="Simulation delay must be a finite, non-negative number",
+    ):
+        RobotSimulator(simulation_delay=simulation_delay)
+
+
+def test_simulator_accepts_zero_simulation_delay():
+    simulator = RobotSimulator(simulation_delay=0)
+
+    assert simulator.simulation_delay == 0
+
+
+@pytest.mark.parametrize("action", [None, "invalid", 123])
+def test_simulator_rejects_invalid_action(action):
+    simulator = RobotSimulator(simulation_delay=0)
+
+    with pytest.raises(TypeError, match="Action must be a TaskAction"):
+        simulator.execute(action)
 
 
 @pytest.fixture

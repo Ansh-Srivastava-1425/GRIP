@@ -1,6 +1,6 @@
 # GRIP — Backend API Contract
 
-**Status:** Implemented baseline — GRIP v0.2 in progress
+**Status:** Completed baseline — GRIP v0.2
 **Version:** 1.0
 **API prefix:** `/api/v1`
 **Scope:** Backend Integration Foundation (GRIP v0.2)

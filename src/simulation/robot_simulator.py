@@ -1,23 +1,44 @@
 from dataclasses import dataclass
+from math import isfinite
 from time import sleep
 
 from src.core.task_models import TaskAction
 
 
-@dataclass
+@dataclass(frozen=True)
 class SimulationResult:
     succeeded: bool
     message: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.succeeded, bool):
+            raise ValueError("Succeeded must be a Boolean.")
+
+        if not isinstance(self.message, str) or not self.message.strip():
+            raise ValueError("Message must be a non-empty string.")
 
 
 class RobotSimulator:
     """Simulates execution of robot actions."""
 
     def __init__(self, simulation_delay: float = 1.0):
+        if (
+            isinstance(simulation_delay, bool)
+            or not isinstance(simulation_delay, (int, float))
+            or not isfinite(simulation_delay)
+            or simulation_delay < 0
+        ):
+            raise ValueError(
+                "Simulation delay must be a finite, non-negative number."
+            )
+
         self.simulation_delay = simulation_delay
 
     def execute(self, action: TaskAction) -> SimulationResult:
         """Execute a supported action in the simulated environment."""
+
+        if not isinstance(action, TaskAction):
+            raise TypeError("Action must be a TaskAction instance.")
 
         print(
             f"\n[ROBOT] Executing {action.capability} "

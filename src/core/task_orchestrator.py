@@ -1,4 +1,5 @@
 from src.core.task_planner import TaskPlanningEngine
+from src.core.action_schema_registry import ActionSchemaRegistry
 from src.core.task_execution import TaskExecutionManager
 from src.core.task_models import (
     TaskAction,
@@ -23,17 +24,28 @@ class TaskOrchestrator:
         capability_registry: CapabilityRegistry | None = None,
         robot_executor: RobotSimulator | None = None,
         reconciler: RobotStateReconciler | None = None,
+        planner: TaskPlanningEngine | None = None,
+        action_schema_registry: ActionSchemaRegistry | None = None,
     ):
-        self.planner = TaskPlanningEngine(
-            capability_registry=capability_registry
+        self.planner = (
+            planner
+            if planner is not None
+            else TaskPlanningEngine(
+                capability_registry=capability_registry,
+                action_schema_registry=(
+                    action_schema_registry
+                    if action_schema_registry is not None
+                    else ActionSchemaRegistry()
+                ),
+            )
         )
         self.execution_manager = TaskExecutionManager()
         self.robot_executor = robot_executor or RobotSimulator()
         self.reconciler = (
-    reconciler
-    if reconciler is not None
-    else UnknownStateReconciler()
-)
+            reconciler
+            if reconciler is not None
+            else UnknownStateReconciler()
+        )
 
         self.reconciliation_results: dict[
             str, ReconciliationResult

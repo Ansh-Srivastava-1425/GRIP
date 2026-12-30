@@ -9,7 +9,10 @@ from src.core.task_models import (
     TaskStatus,
 )
 from src.core.task_orchestrator import TaskOrchestrator
-from src.simulation.robot_simulator import RobotSimulator
+from src.simulation.robot_simulator import (
+    RobotSimulator,
+    SimulationResult,
+)
 
 
 def test_orchestrator_starts_ready_actions():
@@ -23,6 +26,7 @@ def test_orchestrator_starts_ready_actions():
         action_id="action_002",
         capability="object_manipulation",
         target="red_book",
+        parameters={"operation": "pick"},
     )
 
     graph = TaskGraph(
@@ -108,12 +112,17 @@ def test_orchestrator_blocks_dependent_actions_after_failure():
         action_id="action_002",
         capability="object_manipulation",
         target="red_book",
+        parameters={"operation": "pick"},
     )
 
     action_3 = TaskAction(
         action_id="action_003",
-        capability="object_placement",
+        capability="object_manipulation",
         target="bookshelf",
+        parameters={
+            "operation": "place",
+            "object": "red_book",
+        },
     )
 
     graph = TaskGraph(
@@ -163,6 +172,7 @@ def test_orchestrator_generates_failure_report():
         action_id="action_002",
         capability="object_manipulation",
         target="red_book",
+        parameters={"operation": "pick"},
     )
 
     graph = TaskGraph(
@@ -242,6 +252,7 @@ def test_repeated_failure_reports_remain_consistent():
         action_id="action_002",
         capability="object_manipulation",
         target="red_book",
+        parameters={"operation": "pick"},
     )
 
     graph = TaskGraph(
@@ -380,16 +391,23 @@ def test_execute_plan_blocks_dependent_action_after_failure():
     registry.register("device_control", ["living_room_light"])
     registry.register("navigation", ["kitchen"])
 
+    class FailingExecutor:
+        def execute(self, action):
+            return SimulationResult(
+                succeeded=False,
+                message="Device failed to turn off.",
+            )
+
     orchestrator = TaskOrchestrator(
         capability_registry=registry,
-        robot_executor=RobotSimulator(simulation_delay=0),
+        robot_executor=FailingExecutor(),
     )
 
     action1 = TaskAction(
         action_id="1",
         capability="device_control",
         target="living_room_light",
-        parameters={"operation": "restart"},
+        parameters={"operation": "turn_off"},
     )
 
     action2 = TaskAction(
@@ -400,7 +418,7 @@ def test_execute_plan_blocks_dependent_action_after_failure():
 
     plan = TaskPlan(
         task_id="failure-task",
-        user_instruction="Restart the light and then go to the kitchen.",
+        user_instruction="Turn off the light and then go to the kitchen.",
         graph=TaskGraph(
             actions={
                 "1": action1,
@@ -417,7 +435,65 @@ def test_execute_plan_blocks_dependent_action_after_failure():
     assert result.status == TaskStatus.FAILED
     assert action1.status == TaskStatus.FAILED
     assert action2.status == TaskStatus.BLOCKED
-    assert action1.failure_reason is not None
+    assert action1.failure_reason == "Device failed to turn off."
+
+
+def test_execute_plan_continues_independent_actions_after_failure():
+    registry = CapabilityRegistry()
+    registry.register("navigation", ["kitchen"])
+    registry.register("device_control", ["living_room_light"])
+
+    class PartiallyFailingExecutor:
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, action):
+            self.calls.append(action.action_id)
+
+            if action.action_id == "1":
+                return SimulationResult(
+                    succeeded=False,
+                    message="Light operation failed.",
+                )
+
+            return SimulationResult(
+                succeeded=True,
+                message="Navigation completed.",
+            )
+
+    executor = PartiallyFailingExecutor()
+    orchestrator = TaskOrchestrator(
+        capability_registry=registry,
+        robot_executor=executor,
+    )
+
+    action_1 = TaskAction(
+        action_id="1",
+        capability="device_control",
+        target="living_room_light",
+        parameters={"operation": "turn_off"},
+    )
+    action_2 = TaskAction(
+        action_id="2",
+        capability="navigation",
+        target="kitchen",
+    )
+
+    plan = TaskPlan(
+        task_id="independent-failure-task",
+        user_instruction="Turn off the light and go to the kitchen.",
+        graph=TaskGraph(
+            actions={"1": action_1, "2": action_2},
+        ),
+    )
+
+    result = orchestrator.execute_plan(plan)
+
+    assert executor.calls == ["1", "2"]
+    assert action_1.status == TaskStatus.FAILED
+    assert action_2.status == TaskStatus.COMPLETED
+    assert result.status == TaskStatus.FAILED
+
 
 def test_execute_plan_handles_unexpected_executor_exception():
     registry = CapabilityRegistry()

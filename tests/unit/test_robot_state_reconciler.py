@@ -36,6 +36,42 @@ def test_reconciliation_result_is_immutable():
     with pytest.raises(AttributeError):
         result.outcome = ReconciliationOutcome.UNKNOWN
 
+@pytest.mark.parametrize(
+    "outcome",
+    [None, "completed", "unknown", 123],
+)
+def test_reconciliation_result_rejects_invalid_outcome(outcome):
+    with pytest.raises(ValueError, match="valid ReconciliationOutcome"):
+        ReconciliationResult(
+            outcome=outcome,
+            evidence="Robot state inspected.",
+        )
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    ["", "   ", "\n\t", None, 123],
+)
+def test_reconciliation_result_rejects_invalid_evidence(evidence):
+    with pytest.raises(ValueError, match="non-empty string"):
+        ReconciliationResult(
+            outcome=ReconciliationOutcome.UNKNOWN,
+            evidence=evidence,
+        )
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["", "   ", "\n\t", 123],
+)
+def test_reconciliation_result_rejects_invalid_reason(reason):
+    with pytest.raises(ValueError, match="Reason must be None"):
+        ReconciliationResult(
+            outcome=ReconciliationOutcome.UNKNOWN,
+            evidence="Robot state inspected.",
+            reason=reason,
+        )
+
 
 def test_reconciler_interface_cannot_be_instantiated_directly():
     with pytest.raises(TypeError):

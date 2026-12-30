@@ -17,6 +17,23 @@ class ReconciliationResult:
     evidence: str
     reason: str | None = None
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.outcome, ReconciliationOutcome):
+            raise ValueError(
+                "Outcome must be a valid ReconciliationOutcome."
+            )
+
+        if not isinstance(self.evidence, str) or not self.evidence.strip():
+            raise ValueError(
+                "Evidence must be a non-empty string."
+            )
+
+        if self.reason is not None:
+            if not isinstance(self.reason, str) or not self.reason.strip():
+                raise ValueError(
+                    "Reason must be None or a non-empty string."
+                )
+
 
 class RobotStateReconciler(ABC):
     """Interface for verifying the physical outcome of robot actions."""
