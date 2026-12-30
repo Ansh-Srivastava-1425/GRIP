@@ -11,14 +11,20 @@ export class ApiError extends Error {
   }
 }
 
-async function request(endpoint) {
+async function request(endpoint, options = {}) {
   let response
+
+  const headers = {
+    Accept: 'application/json',
+    ...(options.body !== undefined
+      ? { 'Content-Type': 'application/json' }
+      : {}),
+  }
 
   try {
     response = await fetch(`${API_BASE_URL}${endpoint}`, {
-      headers: {
-        Accept: 'application/json',
-      },
+      headers,
+      ...options,
     })
   } catch {
     throw new ApiError('Unable to connect to the GRIP API.', {
@@ -52,8 +58,11 @@ async function request(endpoint) {
 
 export const gripApi = {
   getHealth: () => request('/health'),
+
   getSystemInfo: () => request('/system'),
+
   getCapabilities: () => request('/capabilities'),
+
   getTasks: () => request('/tasks'),
 
   getTask: (taskId) => {
@@ -62,5 +71,18 @@ export const gripApi = {
     }
 
     return request(`/tasks/${encodeURIComponent(taskId)}`)
+  },
+
+  createTask: (instruction) => {
+    if (typeof instruction !== 'string' || instruction.trim() === '') {
+      throw new TypeError('A valid task instruction is required.')
+    }
+
+    return request('/tasks', {
+      method: 'POST',
+      body: JSON.stringify({
+        instruction: instruction.trim(),
+      }),
+    })
   },
 }

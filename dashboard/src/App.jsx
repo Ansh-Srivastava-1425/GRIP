@@ -5,6 +5,7 @@ import { Bell, Workflow } from 'lucide-react'
 import { gripApi } from './services/api.js'
 import Sidebar from './components/layout/Sidebar.jsx'
 import OverviewPage from './features/overview/OverviewPage.jsx'
+import TaskPlannerPage from './features/task-planner/TaskPlannerPage.jsx'
 import './App.css'
 
 function ComingSoonPage({ page }) {
@@ -168,6 +169,8 @@ function App() {
               data={dashboardData}
               onRefresh={refreshDashboard}
             />
+          ) : activePage === 'Task Planner' ? (
+            <TaskPlannerPage onTaskCreated={refreshDashboard} />
           ) : (
             <ComingSoonPage page={activePage} />
           )}

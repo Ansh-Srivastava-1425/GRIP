@@ -11,6 +11,7 @@ vi.mock('./services/api.js', () => ({
     getSystemInfo: vi.fn(),
     getCapabilities: vi.fn(),
     getTasks: vi.fn(),
+    createTask: vi.fn(),
   },
 }))
 
@@ -239,5 +240,55 @@ describe('GRIP dashboard', () => {
     expect(
       screen.getByRole('button', { name: 'Overview' }),
     ).toHaveAttribute('aria-current', 'page')
+  })
+  it('submits a task through the Task Planner application flow', async () => {
+    gripApi.createTask.mockResolvedValue({
+      task_id: 'task-app-123',
+      user_instruction: 'Move to the kitchen.',
+      status: 'validated',
+      actions: [
+        {
+          action_id: 'action-app-1',
+          capability: 'move_to',
+          target: 'kitchen',
+          status: 'pending',
+          failure_reason: null,
+        },
+      ],
+      dependencies: [],
+    })
+
+    render(<App />)
+
+    await waitFor(() => {
+      expect(gripApi.getHealth).toHaveBeenCalledTimes(1)
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Task Planner' }),
+    )
+
+    expect(
+      screen.getByRole('heading', { name: 'Task Planner' }),
+    ).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('TASK INSTRUCTION'), {
+      target: { value: 'Move to the kitchen.' },
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /generate task plan/i }),
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: 'Generated task plan' }),
+    ).toBeInTheDocument()
+
+    expect(gripApi.createTask).toHaveBeenCalledWith('Move to the kitchen.')
+    expect(screen.getByText('task-app-123')).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(gripApi.getHealth).toHaveBeenCalledTimes(2)
+    })
   })
 })

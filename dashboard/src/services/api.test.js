@@ -148,4 +148,63 @@ describe('GRIP API client', () => {
       status: 200,
     })
   })
+  it('creates a task using a trimmed instruction and POST request', async () => {
+    const task = {
+      task_id: 'task-api-123',
+      user_instruction: 'Move to the kitchen.',
+      status: 'validated',
+      actions: [],
+      dependencies: [],
+    }
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      mockResponse(task, { status: 201 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      gripApi.createTask('  Move to the kitchen.  '),
+    ).resolves.toEqual(task)
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/tasks', {
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      method: 'POST',
+      body: JSON.stringify({ instruction: 'Move to the kitchen.' }),
+    })
+  })
+
+  it('rejects an empty task instruction before making a request', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(() => gripApi.createTask('   ')).toThrow(TypeError)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('parses task validation errors from the planning endpoint', async () => {
+    const response = mockResponse(
+      {
+        error: {
+          code: 'TASK_VALIDATION_FAILED',
+          message: 'Task validation failed.',
+          issues: [],
+        },
+      },
+      { ok: false, status: 422 },
+    )
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+
+    await expect(
+      gripApi.createTask('Perform an unsupported task.'),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'TASK_VALIDATION_FAILED',
+      status: 422,
+      message: 'Task validation failed.',
+    })
+  })
 })
