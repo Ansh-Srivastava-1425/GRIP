@@ -135,3 +135,18 @@ def test_runtime_shares_action_schema_registry_with_planner():
         runtime.task_planner.action_schema_registry
         is runtime.action_schema_registry
     )
+
+
+def test_runtime_provides_an_execution_lock():
+    runtime = create_application_runtime()
+
+    assert runtime.execution_lock.acquire(blocking=False)
+
+    runtime.execution_lock.release()
+
+
+def test_runtime_instances_have_independent_execution_locks():
+    first_runtime = create_application_runtime()
+    second_runtime = create_application_runtime()
+
+    assert first_runtime.execution_lock is not second_runtime.execution_lock

@@ -6,6 +6,7 @@ import { gripApi } from './services/api.js'
 import Sidebar from './components/layout/Sidebar.jsx'
 import OverviewPage from './features/overview/OverviewPage.jsx'
 import TaskPlannerPage from './features/task-planner/TaskPlannerPage.jsx'
+import ExecutionMonitorPage from './features/execution-monitor/ExecutionMonitorPage.jsx'
 import './App.css'
 
 function ComingSoonPage({ page }) {
@@ -171,6 +172,8 @@ function App() {
             />
           ) : activePage === 'Task Planner' ? (
             <TaskPlannerPage onTaskCreated={refreshDashboard} />
+          ) : activePage === 'Execution Monitor' ? (
+            <ExecutionMonitorPage />
           ) : (
             <ComingSoonPage page={activePage} />
           )}

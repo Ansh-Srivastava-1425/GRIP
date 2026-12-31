@@ -171,6 +171,8 @@ class TaskOrchestrator:
                 f"Cannot execute invalid task plan: {issues}"
             )
 
+        plan.status = TaskStatus.EXECUTING
+
         while True:
             ready_actions = self.planner.get_ready_actions(plan)
 
@@ -182,10 +184,10 @@ class TaskOrchestrator:
 
                 try:
                     result = self.robot_executor.execute(action)
-                except Exception as exc:
+                except Exception:
                     action.failure_reason = (
-                        str(exc)
-                        or "Execution was interrupted unexpectedly."
+                        "Execution was interrupted; the outcome is uncertain "
+                        "and requires state reconciliation."
                     )
 
                     self.execution_manager.transition_action(

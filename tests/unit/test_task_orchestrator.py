@@ -561,7 +561,10 @@ def test_execute_plan_handles_unexpected_executor_exception():
     assert action3.status == TaskStatus.BLOCKED
 
     assert plan.status == TaskStatus.INTERRUPTED
-    assert action1.failure_reason == "Robot communication lost."
+    assert action1.failure_reason == (
+        "Execution was interrupted; the outcome is uncertain "
+        "and requires state reconciliation."
+    )
     assert executor.calls == ["1"]
 
 

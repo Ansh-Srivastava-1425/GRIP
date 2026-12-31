@@ -11,6 +11,8 @@ vi.mock('./services/api.js', () => ({
     getSystemInfo: vi.fn(),
     getCapabilities: vi.fn(),
     getTasks: vi.fn(),
+    getTask: vi.fn(),
+    executeTask: vi.fn(),
     createTask: vi.fn(),
   },
 }))
@@ -241,6 +243,52 @@ describe('GRIP dashboard', () => {
       screen.getByRole('button', { name: 'Overview' }),
     ).toHaveAttribute('aria-current', 'page')
   })
+  it('opens the Execution Monitor and loads the selected task details', async () => {
+    gripApi.getTasks.mockResolvedValue({
+      items: [
+        {
+          ...mockDashboardData.tasks.items[0],
+          status: 'validated',
+          action_count: 1,
+        },
+      ],
+      total: 1,
+    })
+
+    gripApi.getTask.mockResolvedValue({
+      ...mockDashboardData.tasks.items[0],
+      status: 'validated',
+      actions: [
+        {
+          action_id: 'action-app-1',
+          capability: 'navigation',
+          target: 'kitchen',
+          status: 'pending',
+          failure_reason: null,
+        },
+      ],
+      dependencies: [],
+    })
+
+    render(<App />)
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Execution Monitor' }),
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: 'Execution Monitor' }),
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Move to the kitchen/ }),
+    )
+
+    expect(await screen.findByText('USER INSTRUCTION')).toBeInTheDocument()
+    expect(screen.getByText('action-app-1')).toBeInTheDocument()
+    expect(gripApi.getTask).toHaveBeenCalledWith('task-1')
+  })
+
   it('submits a task through the Task Planner application flow', async () => {
     gripApi.createTask.mockResolvedValue({
       task_id: 'task-app-123',

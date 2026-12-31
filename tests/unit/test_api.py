@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
@@ -30,6 +32,7 @@ from src.core.task_models import (
     TaskPlan,
     TaskStatus,
 )
+from src.simulation.robot_simulator import RobotSimulator
 
 
 def test_health_endpoint_reports_api_availability():
@@ -364,6 +367,19 @@ def test_openapi_documents_explicit_response_models_for_all_endpoints():
         "#/components/schemas/APIErrorResponse"
     )
 
+    execution_responses = openapi["paths"][
+        "/api/v1/tasks/{task_id}/execute"
+    ]["post"]["responses"]
+
+    assert execution_responses["200"]["content"]["application/json"]["schema"]["$ref"] == (
+        "#/components/schemas/TaskDetailResponse"
+    )
+
+    for response_code in ("404", "409", "500", "503"):
+        assert execution_responses[response_code]["content"][
+            "application/json"
+        ]["schema"]["$ref"] == "#/components/schemas/APIErrorResponse"
+
 
 def test_health_response_schema_accepts_only_ok_status():
     assert HealthResponse(status="ok").status == "ok"
@@ -588,3 +604,186 @@ def test_task_creation_endpoint_rejects_invalid_instructions(instruction):
     }
     interpreter.interpret.assert_not_called()
     assert len(runtime.task_repository) == 0
+
+def create_executable_api_runtime(plan=None):
+    plan = plan or create_api_test_plan()
+    runtime, _ = create_task_planning_runtime(plan=plan)
+    runtime.orchestrator.robot_executor = RobotSimulator(
+        simulation_delay=0
+    )
+    plan.status = TaskStatus.VALIDATED
+    runtime.task_repository.add(plan)
+    return runtime
+
+
+def test_task_execution_endpoint_runs_validated_plan():
+    plan = create_api_test_plan()
+    runtime = create_executable_api_runtime(plan)
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks/task-api-001/execute"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["task_id"] == "task-api-001"
+    assert payload["status"] == "completed"
+    assert payload["actions"][0]["status"] == "completed"
+    assert "parameters" not in response.text
+    assert "turn_off" not in response.text
+
+
+def test_task_execution_endpoint_returns_404_for_unknown_task():
+    runtime = create_application_runtime()
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks/unknown-task/execute"
+    )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+
+
+def test_task_execution_endpoint_rejects_unvalidated_plan():
+    plan = create_api_test_plan()
+    runtime, _ = create_task_planning_runtime(plan=plan)
+    runtime.orchestrator.robot_executor = RobotSimulator(
+        simulation_delay=0
+    )
+    runtime.task_repository.add(plan)
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks/task-api-001/execute"
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "TASK_NOT_EXECUTABLE"
+    assert plan.status == TaskStatus.PENDING
+    assert plan.actions[0].status == TaskStatus.PENDING
+
+
+def test_task_execution_endpoint_rejects_non_simulator_executor():
+    plan = create_api_test_plan()
+    runtime = create_executable_api_runtime(plan)
+    executor = Mock()
+    runtime.orchestrator.robot_executor = executor
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks/task-api-001/execute"
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "SIMULATION_UNAVAILABLE"
+    executor.execute.assert_not_called()
+    assert plan.status == TaskStatus.VALIDATED
+
+
+def test_task_execution_endpoint_rejects_repeated_execution():
+    plan = create_api_test_plan()
+    runtime = create_executable_api_runtime(plan)
+    client = TestClient(create_app(runtime=runtime))
+
+    first_response = client.post(
+        "/api/v1/tasks/task-api-001/execute"
+    )
+    second_response = client.post(
+        "/api/v1/tasks/task-api-001/execute"
+    )
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 409
+    assert second_response.json()["error"]["code"] == "TASK_NOT_EXECUTABLE"
+
+
+def test_task_execution_endpoint_serializes_concurrent_requests():
+    plan = create_api_test_plan()
+    runtime = create_executable_api_runtime(plan)
+    app = create_app(runtime=runtime)
+
+    first_client = TestClient(app)
+    second_client = TestClient(app)
+
+    execution_started = Event()
+    second_request_started = Event()
+    release_execution = Event()
+    execution_calls = []
+
+    original_execute_plan = runtime.orchestrator.execute_plan
+
+    def blocking_execute_plan(task_plan):
+        execution_calls.append(task_plan.task_id)
+        execution_started.set()
+
+        if not release_execution.wait(timeout=5):
+            raise TimeoutError("Test did not release the first execution.")
+
+        return original_execute_plan(task_plan)
+
+    runtime.orchestrator.execute_plan = blocking_execute_plan
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first_future = executor.submit(
+            first_client.post,
+            "/api/v1/tasks/task-api-001/execute",
+        )
+
+        assert execution_started.wait(timeout=5)
+
+        def submit_second_request():
+            second_request_started.set()
+            return second_client.post(
+                "/api/v1/tasks/task-api-001/execute"
+            )
+
+        second_future = executor.submit(submit_second_request)
+
+        try:
+            assert second_request_started.wait(timeout=5)
+            assert not second_future.done()
+        finally:
+            release_execution.set()
+
+        first_response = first_future.result(timeout=5)
+        second_response = second_future.result(timeout=5)
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 409
+    assert second_response.json()["error"]["code"] == "TASK_NOT_EXECUTABLE"
+    assert execution_calls == ["task-api-001"]
+    assert plan.status == TaskStatus.COMPLETED
+
+
+def test_task_execution_endpoint_hides_unexpected_executor_errors():
+    plan = create_api_test_plan()
+    runtime = create_executable_api_runtime(plan)
+    runtime.orchestrator.robot_executor.execute = Mock(
+        side_effect=RuntimeError("sensitive internal detail")
+    )
+    client = TestClient(
+        create_app(runtime=runtime),
+        raise_server_exceptions=False,
+    )
+
+    response = client.post(
+        "/api/v1/tasks/task-api-001/execute"
+    )
+
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "EXECUTION_INTERRUPTED"
+    assert "sensitive internal detail" not in response.text
+    assert plan.status == TaskStatus.INTERRUPTED
+    assert plan.actions[0].status == TaskStatus.INTERRUPTED
+
+    detail_response = client.get("/api/v1/tasks/task-api-001")
+
+    assert detail_response.status_code == 200
+    assert (
+        detail_response.json()["actions"][0]["failure_reason"]
+        == "Execution was interrupted; the outcome is uncertain "
+        "and requires state reconciliation."
+    )
+    assert "sensitive internal detail" not in detail_response.text

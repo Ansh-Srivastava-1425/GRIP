@@ -28,7 +28,8 @@ from src.application.runtime import (
     create_application_runtime,
 )
 from src.application.task_service import TaskValidationError
-from src.core.task_models import TaskPlan
+from src.core.task_models import TaskPlan, TaskStatus
+from src.simulation.robot_simulator import RobotSimulator
 
 
 logger = logging.getLogger(__name__)
@@ -325,5 +326,81 @@ def create_app(
             )
 
         return _build_task_detail_response(plan)
+
+    @app.post(
+        "/api/v1/tasks/{task_id}/execute",
+        response_model=TaskDetailResponse,
+        responses={
+            404: {"model": APIErrorResponse},
+            409: {"model": APIErrorResponse},
+            500: {"model": APIErrorResponse},
+            503: {"model": APIErrorResponse},
+        },
+        tags=["Tasks"],
+    )
+    def execute_task(task_id: str) -> TaskDetailResponse | JSONResponse:
+        """Execute a previously validated task using the simulator only."""
+
+        runtime = app.state.runtime
+
+        with runtime.execution_lock:
+            plan = runtime.task_repository.get(task_id)
+
+            if plan is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="The requested task was not found.",
+                )
+
+            if plan.status != TaskStatus.VALIDATED:
+                error = APIErrorResponse(
+                    error=APIErrorDetail(
+                        code="TASK_NOT_EXECUTABLE",
+                        message=(
+                            "The task is not in a state that permits execution."
+                        ),
+                    )
+                )
+                return JSONResponse(
+                    status_code=409,
+                    content=error.model_dump(),
+                )
+
+            if type(runtime.orchestrator.robot_executor) is not RobotSimulator:
+                error = APIErrorResponse(
+                    error=APIErrorDetail(
+                        code="SIMULATION_UNAVAILABLE",
+                        message=(
+                            "Simulation-only execution is not available."
+                        ),
+                    )
+                )
+                return JSONResponse(
+                    status_code=503,
+                    content=error.model_dump(),
+                )
+
+            try:
+                runtime.orchestrator.execute_plan(plan)
+            except Exception:
+                logger.exception(
+                    "Simulation execution interrupted for task %s",
+                    task_id,
+                )
+                error = APIErrorResponse(
+                    error=APIErrorDetail(
+                        code="EXECUTION_INTERRUPTED",
+                        message=(
+                            "Execution stopped unexpectedly; "
+                            "the task requires state reconciliation."
+                        ),
+                    )
+                )
+                return JSONResponse(
+                    status_code=500,
+                    content=error.model_dump(),
+                )
+
+            return _build_task_detail_response(plan)
 
     return app

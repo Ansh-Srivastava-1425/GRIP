@@ -73,6 +73,17 @@ export const gripApi = {
     return request(`/tasks/${encodeURIComponent(taskId)}`)
   },
 
+  executeTask: (taskId) => {
+    if (typeof taskId !== 'string' || taskId.trim() === '') {
+      throw new TypeError('A valid task ID is required.')
+    }
+
+    return request(
+      `/tasks/${encodeURIComponent(taskId)}/execute`,
+      { method: 'POST' },
+    )
+  },
+
   createTask: (instruction) => {
     if (typeof instruction !== 'string' || instruction.trim() === '') {
       throw new TypeError('A valid task instruction is required.')

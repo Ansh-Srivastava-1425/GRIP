@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from threading import Lock
 
 from src.ai.llm_client import LLMClient
 from src.ai.llm_task_interpreter import LLMTaskInterpreter
@@ -33,6 +34,7 @@ class ApplicationRuntime:
     task_planner: TaskPlanningEngine
     task_service: TaskService
     orchestrator: TaskOrchestrator
+    execution_lock: Lock = field(default_factory=Lock)
 
 
 def create_application_runtime(

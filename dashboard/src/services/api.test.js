@@ -89,6 +89,37 @@ describe('GRIP API client', () => {
     )
   })
 
+  it('executes a task using an encoded ID and POST request', async () => {
+    const task = {
+      task_id: 'task/123',
+      user_instruction: 'Move the object',
+      status: 'completed',
+      actions: [],
+      dependencies: [],
+    }
+
+    const fetchMock = vi.fn().mockResolvedValue(mockResponse(task))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(gripApi.executeTask('task/123')).resolves.toEqual(task)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/tasks/task%2F123/execute',
+      {
+        headers: { Accept: 'application/json' },
+        method: 'POST',
+      },
+    )
+  })
+
+  it('rejects an empty execution task ID before making a request', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(() => gripApi.executeTask('  ')).toThrow(TypeError)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('rejects an empty task ID before making a request', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
