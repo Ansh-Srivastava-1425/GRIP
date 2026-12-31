@@ -81,7 +81,25 @@ Available operations:
 - `set_status`
 - `supports`
 
-The registry currently permits callers to set any defined status. Formal lifecycle transition rules, connectivity checks, health monitoring and automatic status updates are not implemented.
+Status updates enforce the following lifecycle transitions:
+
+| Current status | Permitted next statuses |
+| --- | --- |
+| `REGISTERED` | `AVAILABLE`, `OFFLINE`, `DISABLED` |
+| `AVAILABLE` | `BUSY`, `OFFLINE`, `ERROR`, `DISABLED` |
+| `BUSY` | `AVAILABLE`, `OFFLINE`, `ERROR`, `DISABLED` |
+| `OFFLINE` | `AVAILABLE`, `ERROR`, `DISABLED` |
+| `ERROR` | `OFFLINE`, `DISABLED` |
+| `DISABLED` | `REGISTERED` |
+
+Setting the current status again is idempotent. An undefined transition raises
+`InvalidRobotStatusTransitionError`. In particular, recovery from `ERROR`
+requires an intermediate `OFFLINE` state, and a `DISABLED` robot must return
+to `REGISTERED` before becoming `AVAILABLE`.
+
+These are software-managed lifecycle states only. Connectivity checks, health
+monitoring and automatic status updates are not implemented; a status change
+does not verify a physical robot's condition or connectivity.
 
 ## 5. Simulator Integration
 
@@ -135,7 +153,6 @@ Full regression checks:
 
 The broader v0.4 direction includes:
 
-- Explicit and tested robot lifecycle rules.
 - Safe per-robot capability association and discovery.
 - Multi-robot simulation and robot-aware task assignment and dispatch.
 - Dashboard visibility into registered robots, status and capabilities.

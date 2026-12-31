@@ -7,6 +7,7 @@ from src.robotics.interfaces import RobotAdapter
 from src.robotics.models import RobotDescriptor, RobotStatus
 from src.robotics.registry import (
     DuplicateRobotError,
+    InvalidRobotStatusTransitionError,
     RobotNotFoundError,
     RobotRegistry,
 )
@@ -210,6 +211,7 @@ def test_registry_rejects_non_iterable_capabilities(descriptor, adapter):
     with pytest.raises(ValueError, match="iterable"):
         registry.register(descriptor, adapter, None)
 
+
 def test_registry_retrieves_adapter(descriptor, adapter):
     registry = RobotRegistry()
     registry.register(descriptor, adapter)
@@ -281,3 +283,102 @@ def test_registry_snapshots_are_immutable(descriptor, adapter):
 
     with pytest.raises(AttributeError):
         registration.capabilities.add("manipulation")
+
+
+def _move_registry_robot_to_status(registry, status):
+    paths = {
+        RobotStatus.REGISTERED: [],
+        RobotStatus.AVAILABLE: [RobotStatus.AVAILABLE],
+        RobotStatus.BUSY: [
+            RobotStatus.AVAILABLE,
+            RobotStatus.BUSY,
+        ],
+        RobotStatus.OFFLINE: [RobotStatus.OFFLINE],
+        RobotStatus.ERROR: [
+            RobotStatus.AVAILABLE,
+            RobotStatus.ERROR,
+        ],
+        RobotStatus.DISABLED: [RobotStatus.DISABLED],
+    }
+
+    for next_status in paths[status]:
+        registry.set_status("robot-001", next_status)
+
+
+@pytest.mark.parametrize(
+    "initial_status,next_status",
+    [
+        (RobotStatus.REGISTERED, RobotStatus.AVAILABLE),
+        (RobotStatus.REGISTERED, RobotStatus.OFFLINE),
+        (RobotStatus.REGISTERED, RobotStatus.DISABLED),
+        (RobotStatus.AVAILABLE, RobotStatus.BUSY),
+        (RobotStatus.AVAILABLE, RobotStatus.OFFLINE),
+        (RobotStatus.AVAILABLE, RobotStatus.ERROR),
+        (RobotStatus.AVAILABLE, RobotStatus.DISABLED),
+        (RobotStatus.BUSY, RobotStatus.AVAILABLE),
+        (RobotStatus.BUSY, RobotStatus.OFFLINE),
+        (RobotStatus.BUSY, RobotStatus.ERROR),
+        (RobotStatus.BUSY, RobotStatus.DISABLED),
+        (RobotStatus.OFFLINE, RobotStatus.AVAILABLE),
+        (RobotStatus.OFFLINE, RobotStatus.ERROR),
+        (RobotStatus.OFFLINE, RobotStatus.DISABLED),
+        (RobotStatus.ERROR, RobotStatus.OFFLINE),
+        (RobotStatus.ERROR, RobotStatus.DISABLED),
+        (RobotStatus.DISABLED, RobotStatus.REGISTERED),
+    ],
+)
+def test_registry_allows_defined_status_transitions(
+    descriptor,
+    adapter,
+    initial_status,
+    next_status,
+):
+    registry = RobotRegistry()
+    registry.register(descriptor, adapter)
+
+    _move_registry_robot_to_status(registry, initial_status)
+
+    updated = registry.set_status("robot-001", next_status)
+
+    assert updated.status == next_status
+
+
+@pytest.mark.parametrize(
+    "initial_status,next_status",
+    [
+        (RobotStatus.REGISTERED, RobotStatus.BUSY),
+        (RobotStatus.REGISTERED, RobotStatus.ERROR),
+        (RobotStatus.AVAILABLE, RobotStatus.REGISTERED),
+        (RobotStatus.BUSY, RobotStatus.REGISTERED),
+        (RobotStatus.OFFLINE, RobotStatus.BUSY),
+        (RobotStatus.ERROR, RobotStatus.AVAILABLE),
+        (RobotStatus.ERROR, RobotStatus.BUSY),
+        (RobotStatus.DISABLED, RobotStatus.AVAILABLE),
+        (RobotStatus.DISABLED, RobotStatus.BUSY),
+    ],
+)
+def test_registry_rejects_undefined_status_transitions(
+    descriptor,
+    adapter,
+    initial_status,
+    next_status,
+):
+    registry = RobotRegistry()
+    registry.register(descriptor, adapter)
+
+    _move_registry_robot_to_status(registry, initial_status)
+
+    with pytest.raises(InvalidRobotStatusTransitionError):
+        registry.set_status("robot-001", next_status)
+
+    assert registry.get("robot-001").status == initial_status
+
+
+def test_registry_allows_idempotent_status_updates(descriptor, adapter):
+    registry = RobotRegistry()
+    registry.register(descriptor, adapter)
+
+    first = registry.set_status("robot-001", RobotStatus.AVAILABLE)
+    second = registry.set_status("robot-001", RobotStatus.AVAILABLE)
+
+    assert first.status == second.status == RobotStatus.AVAILABLE

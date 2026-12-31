@@ -18,6 +18,43 @@ class RobotNotFoundError(KeyError):
     """Raised when a requested robot ID is not registered."""
 
 
+class InvalidRobotStatusTransitionError(ValueError):
+    """Raised when a robot status transition is not permitted."""
+
+
+_ALLOWED_STATUS_TRANSITIONS = {
+    RobotStatus.REGISTERED: frozenset({
+        RobotStatus.AVAILABLE,
+        RobotStatus.OFFLINE,
+        RobotStatus.DISABLED,
+    }),
+    RobotStatus.AVAILABLE: frozenset({
+        RobotStatus.BUSY,
+        RobotStatus.OFFLINE,
+        RobotStatus.ERROR,
+        RobotStatus.DISABLED,
+    }),
+    RobotStatus.BUSY: frozenset({
+        RobotStatus.AVAILABLE,
+        RobotStatus.OFFLINE,
+        RobotStatus.ERROR,
+        RobotStatus.DISABLED,
+    }),
+    RobotStatus.OFFLINE: frozenset({
+        RobotStatus.AVAILABLE,
+        RobotStatus.ERROR,
+        RobotStatus.DISABLED,
+    }),
+    RobotStatus.ERROR: frozenset({
+        RobotStatus.OFFLINE,
+        RobotStatus.DISABLED,
+    }),
+    RobotStatus.DISABLED: frozenset({
+        RobotStatus.REGISTERED,
+    }),
+}
+
+
 @dataclass(frozen=True)
 class _RegisteredRobot:
     descriptor: RobotDescriptor
@@ -128,6 +165,18 @@ class RobotRegistry:
                 raise RobotNotFoundError(robot_id)
 
             current = self._robots[robot_id]
+
+            if status == current.status:
+                return self._snapshot(robot_id)
+
+            allowed = _ALLOWED_STATUS_TRANSITIONS[current.status]
+
+            if status not in allowed:
+                raise InvalidRobotStatusTransitionError(
+                    f"Cannot transition robot '{robot_id}' "
+                    f"from '{current.status.value}' to '{status.value}'."
+                )
+
             self._robots[robot_id] = _RegisteredRobot(
                 descriptor=current.descriptor,
                 adapter=current.adapter,
