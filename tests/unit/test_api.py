@@ -37,6 +37,7 @@ from src.core.task_models import (
 from src.robotics.models import RobotDescriptor, RobotStatus
 from src.integrations.simulator.adapter import SimulatorAdapter
 from src.simulation.robot_simulator import RobotSimulator
+from src.simulation.multi_robot_simulator import MultiRobotSimulator
 
 
 def test_health_endpoint_reports_api_availability():
@@ -269,6 +270,8 @@ def test_task_detail_returns_actions_and_dependencies():
                 "target": "mobile_base",
                 "status": "completed",
                 "failure_reason": None,
+                "robot_id": None,
+                "result_message": None,
             },
             {
                 "action_id": "action-002",
@@ -276,6 +279,8 @@ def test_task_detail_returns_actions_and_dependencies():
                 "target": "arm",
                 "status": "interrupted",
                 "failure_reason": "Execution outcome is uncertain.",
+                "robot_id": None,
+                "result_message": None,
             },
         ],
         "dependencies": [
@@ -435,6 +440,22 @@ def test_openapi_documents_explicit_response_models_for_all_endpoints():
         "#/components/schemas/APIErrorResponse"
     )
 
+    assignment_operation = openapi["paths"][
+        "/api/v1/tasks/{task_id}/assignments"
+    ]["post"]
+    assert assignment_operation["requestBody"]["content"][
+        "application/json"
+    ]["schema"]["$ref"] == "#/components/schemas/TaskAssignmentRequest"
+
+    assignment_responses = assignment_operation["responses"]
+    assert assignment_responses["200"]["content"][
+        "application/json"
+    ]["schema"]["$ref"] == "#/components/schemas/TaskDetailResponse"
+    for response_code in ("404", "409"):
+        assert assignment_responses[response_code]["content"][
+            "application/json"
+        ]["schema"]["$ref"] == "#/components/schemas/APIErrorResponse"
+
     execution_responses = openapi["paths"][
         "/api/v1/tasks/{task_id}/execute"
     ]["post"]["responses"]
@@ -585,6 +606,8 @@ def test_task_creation_endpoint_creates_and_returns_validated_plan():
                 "target": "living_room_light",
                 "status": "pending",
                 "failure_reason": None,
+                "robot_id": None,
+                "result_message": None,
             }
         ],
         "dependencies": [],
@@ -673,15 +696,149 @@ def test_task_creation_endpoint_rejects_invalid_instructions(instruction):
     interpreter.interpret.assert_not_called()
     assert len(runtime.task_repository) == 0
 
-def create_executable_api_runtime(plan=None):
+def create_executable_api_runtime(plan=None, adapter=None):
     plan = plan or create_api_test_plan()
     runtime, _ = create_task_planning_runtime(plan=plan)
-    runtime.orchestrator.robot_executor = RobotSimulator(
-        simulation_delay=0
+
+    selected_adapter = adapter or SimulatorAdapter(
+        "robot-api-001",
+        RobotSimulator(simulation_delay=0),
     )
+    runtime.robot_registry.register(
+        RobotDescriptor("robot-api-001", "API Test Robot"),
+        selected_adapter,
+        capabilities=["device_control"],
+    )
+    runtime.robot_registry.set_status(
+        "robot-api-001",
+        RobotStatus.AVAILABLE,
+    )
+
     plan.status = TaskStatus.VALIDATED
     runtime.task_repository.add(plan)
+    runtime.robot_assignment_service.assign(
+        plan,
+        {"action-api-001": "robot-api-001"},
+    )
     return runtime
+
+
+def test_task_assignment_endpoint_assigns_robot_and_returns_task_detail():
+    plan = create_api_test_plan()
+    runtime = create_executable_api_runtime(plan)
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks/task-api-001/assignments",
+        json={
+            "assignments": [
+                {
+                    "action_id": "action-api-001",
+                    "robot_id": "robot-api-001",
+                }
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+    action = response.json()["actions"][0]
+    assert action["robot_id"] == "robot-api-001"
+    assert action["result_message"] is None
+    assert response.json()["status"] == "validated"
+
+
+def test_task_assignment_endpoint_rejects_incomplete_batch_atomically():
+    plan = create_api_test_plan()
+    runtime = create_executable_api_runtime(plan)
+
+    plan.graph.actions["action-api-002"] = TaskAction(
+        action_id="action-api-002",
+        capability="device_control",
+        target="bedroom_light",
+        parameters={"operation": "turn_off"},
+    )
+    plan.actions[0].robot_id = None
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks/task-api-001/assignments",
+        json={
+            "assignments": [
+                {
+                    "action_id": "action-api-001",
+                    "robot_id": "robot-api-001",
+                }
+            ]
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ROBOT_ASSIGNMENT_REJECTED"
+    assert all(action.robot_id is None for action in plan.actions)
+
+
+def test_task_assignment_endpoint_rejects_unknown_action():
+    plan = create_api_test_plan()
+    runtime = create_executable_api_runtime(plan)
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks/task-api-001/assignments",
+        json={
+            "assignments": [
+                {
+                    "action_id": "unknown-action",
+                    "robot_id": "robot-api-001",
+                }
+            ]
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ROBOT_ASSIGNMENT_REJECTED"
+    assert plan.actions[0].robot_id == "robot-api-001"
+
+
+def test_task_assignment_endpoint_rejects_duplicate_action_ids():
+    plan = create_api_test_plan()
+    runtime = create_executable_api_runtime(plan)
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.post(
+        "/api/v1/tasks/task-api-001/assignments",
+        json={
+            "assignments": [
+                {
+                    "action_id": "action-api-001",
+                    "robot_id": "robot-api-001",
+                },
+                {
+                    "action_id": "action-api-001",
+                    "robot_id": "robot-api-001",
+                },
+            ]
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_task_assignment_endpoint_returns_404_for_unknown_task():
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/api/v1/tasks/unknown-task/assignments",
+        json={
+            "assignments": [
+                {
+                    "action_id": "action-api-001",
+                    "robot_id": "robot-api-001",
+                }
+            ]
+        },
+    )
+
+    assert response.status_code == 404
 
 
 def test_task_execution_endpoint_runs_validated_plan():
@@ -700,6 +857,47 @@ def test_task_execution_endpoint_runs_validated_plan():
     assert payload["actions"][0]["status"] == "completed"
     assert "parameters" not in response.text
     assert "turn_off" not in response.text
+
+
+def test_task_execution_endpoint_rejects_unregistered_assigned_robot():
+    plan = create_api_test_plan()
+    runtime = create_executable_api_runtime(plan)
+
+    # Simulate a stale assignment referencing an unregistered robot.
+    plan.actions[0].robot_id = "robot-no-longer-registered"
+
+    client = TestClient(create_app(runtime=runtime))
+    response = client.post(
+        "/api/v1/tasks/task-api-001/execute"
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ROBOT_ASSIGNMENT_REJECTED"
+    assert plan.status == TaskStatus.VALIDATED
+    assert plan.actions[0].status == TaskStatus.PENDING
+    assert plan.actions[0].robot_id == "robot-no-longer-registered"
+
+
+def test_task_execution_endpoint_rejects_robot_unavailable_at_preflight():
+    plan = create_api_test_plan()
+    runtime = create_executable_api_runtime(plan)
+
+    runtime.robot_registry.set_status(
+        "robot-api-001",
+        RobotStatus.BUSY,
+    )
+
+    client = TestClient(create_app(runtime=runtime))
+    response = client.post(
+        "/api/v1/tasks/task-api-001/execute"
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ROBOT_ASSIGNMENT_REJECTED"
+    assert plan.status == TaskStatus.VALIDATED
+    assert plan.actions[0].status == TaskStatus.PENDING
+    assert plan.actions[0].robot_id == "robot-api-001"
+    assert runtime.robot_registry.get("robot-api-001").status == RobotStatus.BUSY
 
 
 def test_task_execution_endpoint_returns_404_for_unknown_task():
@@ -736,8 +934,8 @@ def test_task_execution_endpoint_rejects_unvalidated_plan():
 def test_task_execution_endpoint_rejects_non_simulator_executor():
     plan = create_api_test_plan()
     runtime = create_executable_api_runtime(plan)
-    executor = Mock()
-    runtime.orchestrator.robot_executor = executor
+    dispatcher = Mock()
+    runtime.orchestrator.multi_robot_simulator = dispatcher
     client = TestClient(create_app(runtime=runtime))
 
     response = client.post(
@@ -746,7 +944,7 @@ def test_task_execution_endpoint_rejects_non_simulator_executor():
 
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "SIMULATION_UNAVAILABLE"
-    executor.execute.assert_not_called()
+    dispatcher.dispatch.assert_not_called()
     assert plan.status == TaskStatus.VALIDATED
 
 
@@ -827,10 +1025,14 @@ def test_task_execution_endpoint_serializes_concurrent_requests():
 
 def test_task_execution_endpoint_hides_unexpected_executor_errors():
     plan = create_api_test_plan()
-    runtime = create_executable_api_runtime(plan)
-    runtime.orchestrator.robot_executor.execute = Mock(
+    adapter = SimulatorAdapter(
+        "robot-api-001",
+        RobotSimulator(simulation_delay=0),
+    )
+    adapter.execute = Mock(
         side_effect=RuntimeError("sensitive internal detail")
     )
+    runtime = create_executable_api_runtime(plan, adapter=adapter)
     client = TestClient(
         create_app(runtime=runtime),
         raise_server_exceptions=False,

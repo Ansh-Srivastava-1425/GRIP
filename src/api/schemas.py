@@ -1,6 +1,12 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from src.core.task_models import TaskStatus
 from src.robotics.models import RobotStatus
@@ -77,12 +83,42 @@ class TaskListResponse(APIResponseModel):
     total: int
 
 
+class TaskActionAssignmentRequest(APIResponseModel):
+    action_id: str = Field(min_length=1)
+    robot_id: str = Field(min_length=1)
+
+    @field_validator("action_id", "robot_id", mode="before")
+    @classmethod
+    def normalize_identifier(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+        return value
+
+
+class TaskAssignmentRequest(APIResponseModel):
+    assignments: tuple[TaskActionAssignmentRequest, ...] = Field(
+        min_length=1
+    )
+
+    @model_validator(mode="after")
+    def reject_duplicate_action_ids(self):
+        action_ids = [
+            assignment.action_id
+            for assignment in self.assignments
+        ]
+        if len(action_ids) != len(set(action_ids)):
+            raise ValueError("Each action may be assigned only once.")
+        return self
+
+
 class TaskActionResponse(APIResponseModel):
     action_id: str
     capability: str
     target: str
     status: TaskStatus
     failure_reason: str | None
+    robot_id: str | None = None
+    result_message: str | None = None
 
 
 class TaskDependencyResponse(APIResponseModel):

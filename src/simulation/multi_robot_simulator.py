@@ -37,6 +37,10 @@ class MultiRobotSimulator:
 
         self._registry = registry
 
+    @property
+    def registry(self) -> RobotRegistry:
+        return self._registry
+
     def dispatch(
         self,
         robot_id: str,

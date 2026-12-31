@@ -27,11 +27,11 @@ The initial development environment is a simulated smart home, with the architec
 
 **Development branch:** `dev`
 
-**Latest completed release:** GRIP v0.4.0 — Robot Integration Foundation.
+**Current release candidate:** GRIP v0.5.0 — Robot-Aware Task Execution.
 
-**Previous release:** GRIP v0.3.0 — AI Task Planning and Simulator Execution.
+**Previous release:** GRIP v0.4.0 — Robot Integration Foundation.
 
-**Next development milestone:** Not yet defined.
+**Next development milestone:** To be defined after v0.5.0.
 
 The completed v0.3.0 implementation includes:
 
@@ -44,9 +44,11 @@ The completed v0.3.0 implementation includes:
 - A FastAPI backend with task creation, inspection and simulator execution endpoints.
 - A React dashboard with connected Task Planner and Execution Monitor features.
 
-The v0.4.0 foundation adds robot descriptors and lifecycle models, a thread-safe robot registry, per-robot capability discovery, a common robot-adapter contract, and a simulator adapter. A standalone multi-robot simulator dispatches explicitly selected actions through registered simulator adapters, with per-robot reservation protection and concurrent execution across different simulated robots. The dashboard now includes a read-only Robot Fleet view backed by `GET /api/v1/robots`, showing registered robot metadata, software-managed status and declared capabilities. This dispatcher remains separate from the existing task-orchestration API. Physical robot control, ROS 2 integration and autonomous fleet coordination are not enabled.
+The v0.4.0 Robot Integration Foundation introduced robot descriptors and lifecycle models, a thread-safe robot registry, per-robot capability discovery, a common robot-adapter contract, simulator adapters, and a standalone multi-robot simulator. The dashboard includes a read-only Robot Fleet view backed by `GET /api/v1/robots`.
 
-Task creation and task execution remain separate operations. Existing API execution remains restricted to the supported simulator.
+The v0.5.0 Robot-Aware Task Execution milestone connects this foundation to task orchestration. Tasks are planned independently of robot selection; users explicitly assign each action to a registered, available robot that declares the required capability. Assignment batches are validated atomically. Before execution, GRIP preflights every assignment so incomplete or invalid assignments are rejected before any action starts. Valid actions are dispatched through the multi-robot simulator, and action responses retain the assigned robot and simulator result message.
+
+Execution remains sequential and respects task dependencies. Different robot assignments do not enable parallel task execution in this release. There is no automatic robot assignment, robot registration API, lifecycle-management API, physical robot control, ROS 2 integration, or verified hardware connectivity. An empty robot registry does not imply that robots are available; robots must be explicitly registered and made available by a trusted integration.
 
 ## Architecture Overview
 

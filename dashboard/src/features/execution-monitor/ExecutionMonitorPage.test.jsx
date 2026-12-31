@@ -37,6 +37,8 @@ const taskDetail = {
       target: 'kitchen',
       status: 'pending',
       failure_reason: null,
+      robot_id: 'robot-001',
+      result_message: null,
     },
   ],
   dependencies: [],
@@ -102,6 +104,61 @@ describe('ExecutionMonitorPage', () => {
     expect(screen.getAllByText('completed').length).toBeGreaterThan(0)
   })
 
+  it('displays the assigned robot and simulator result and failure details', async () => {
+    gripApi.getTask.mockResolvedValue({
+      ...taskDetail,
+      actions: [
+        {
+          ...taskDetail.actions[0],
+          result_message: 'Navigation completed successfully.',
+          failure_reason: 'Previous retry failed.',
+        },
+      ],
+    })
+
+    render(<ExecutionMonitorPage />)
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: /Move to the kitchen/,
+    }))
+
+    expect(await screen.findByText('Assigned robot: robot-001')).toBeInTheDocument()
+    expect(screen.getByText('Result: Navigation completed successfully.')).toBeInTheDocument()
+    expect(screen.getByText('Failure: Previous retry failed.')).toBeInTheDocument()
+  })
+
+  it('blocks execution when any action has no robot assignment', async () => {
+    gripApi.getTask.mockResolvedValue({
+      ...taskDetail,
+      actions: [
+        {
+          ...taskDetail.actions[0],
+          robot_id: null,
+        },
+      ],
+    })
+
+    render(<ExecutionMonitorPage />)
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: /Move to the kitchen/,
+    }))
+
+    expect(await screen.findByText('Assigned robot: Unassigned')).toBeInTheDocument()
+    expect(
+      screen.getByText(/Assign an available compatible robot to every action/),
+    ).toBeInTheDocument()
+
+    const executeButton = screen.getByRole('button', {
+      name: /Execute simulation/,
+    })
+
+    expect(executeButton).toBeDisabled()
+
+    fireEvent.click(executeButton)
+    expect(gripApi.executeTask).not.toHaveBeenCalled()
+  })
+
   it('does not permit execution when a task has no actions', async () => {
     gripApi.getTask.mockResolvedValue({
       ...taskDetail,
@@ -119,6 +176,32 @@ describe('ExecutionMonitorPage', () => {
     ).toBeDisabled()
 
     expect(gripApi.executeTask).not.toHaveBeenCalled()
+  })
+
+  it('shows a clear message when a robot assignment is rejected before execution', async () => {
+    gripApi.executeTask.mockRejectedValue(
+      new ApiError('Robot assignment rejected', {
+        code: 'ROBOT_ASSIGNMENT_REJECTED',
+        status: 409,
+      }),
+    )
+
+    render(<ExecutionMonitorPage />)
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: /Move to the kitchen/,
+    }))
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: /Execute simulation/,
+    }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /A robot assignment is no longer valid or available/,
+    )
+
+    expect(gripApi.executeTask).toHaveBeenCalledTimes(1)
+    expect(gripApi.getTask).toHaveBeenCalledTimes(1)
   })
 
   it('shows an interruption message and does not retry automatically', async () => {

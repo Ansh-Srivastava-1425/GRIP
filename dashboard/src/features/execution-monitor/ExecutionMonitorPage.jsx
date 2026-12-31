@@ -29,6 +29,10 @@ function getMonitorError(error) {
       return 'This task is no longer eligible for execution. Refresh its status.'
     }
 
+    if (error.code === 'ROBOT_ASSIGNMENT_REJECTED') {
+      return 'A robot assignment is no longer valid or available. Refresh the task and save valid robot assignments before executing again.'
+    }
+
     if (error.code === 'SIMULATION_UNAVAILABLE') {
       return 'Simulation execution is currently unavailable.'
     }
@@ -124,10 +128,18 @@ function TaskDetails({ task }) {
                 <span className="monitor-action-target">
                   Target: {action.target}
                 </span>
+                <span className="monitor-action-assignment">
+                  Assigned robot: {action.robot_id || 'Unassigned'}
+                </span>
                 <span className="monitor-action-id">{action.action_id}</span>
+                {action.result_message && (
+                  <span className="monitor-action-result">
+                    Result: {action.result_message}
+                  </span>
+                )}
                 {action.failure_reason && (
                   <span className="monitor-action-error">
-                    {action.failure_reason}
+                    Failure: {action.failure_reason}
                   </span>
                 )}
               </div>
@@ -256,8 +268,20 @@ export default function ExecutionMonitorPage() {
     }
   }
 
+  const actions = selectedTask?.actions ?? []
+  const hasCompleteRobotAssignments =
+    actions.length > 0 &&
+    actions.every(
+      (action) => typeof action.robot_id === 'string' && action.robot_id.trim(),
+    )
+
   async function handleExecute() {
-    if (!selectedTask || selectedTask.status !== 'validated' || isExecuting) {
+    if (
+      !selectedTask ||
+      selectedTask.status !== 'validated' ||
+      !hasCompleteRobotAssignments ||
+      isExecuting
+    ) {
       return
     }
 
@@ -401,11 +425,13 @@ export default function ExecutionMonitorPage() {
                 <div className="monitor-execution-note">
                   <ShieldCheck size={16} />
                   <span>
-                    {selectedTask.status === 'validated'
-                      ? 'This validated plan is eligible for simulator execution.'
-                      : selectedTask.status === 'interrupted'
-                        ? 'Execution was interrupted. State reconciliation is required.'
-                        : 'Only validated tasks can be executed.'}
+                    {selectedTask.status === 'interrupted'
+                      ? 'Execution was interrupted. State reconciliation is required.'
+                      : selectedTask.status !== 'validated'
+                        ? 'Only validated tasks can be executed.'
+                        : hasCompleteRobotAssignments
+                          ? 'All actions have assigned robots. This plan is eligible for simulator execution.'
+                          : 'Assign an available compatible robot to every action before execution.'}
                   </span>
                 </div>
 
@@ -416,7 +442,7 @@ export default function ExecutionMonitorPage() {
                   disabled={
                     selectedTask.status !== 'validated' ||
                     isExecuting ||
-                    !selectedTask.actions?.length
+                    !hasCompleteRobotAssignments
                   }
                 >
                   {isExecuting ? (

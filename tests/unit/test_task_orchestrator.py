@@ -608,3 +608,198 @@ def test_execute_plan_refuses_to_resume_interrupted_plan():
 
     assert executor.calls == []
     assert action.status == TaskStatus.INTERRUPTED
+
+
+def _build_robot_aware_orchestrator(adapter):
+    from src.integrations.simulator.adapter import SimulatorAdapter
+    from src.robotics.models import RobotDescriptor, RobotStatus
+    from src.robotics.registry import RobotRegistry
+    from src.simulation.multi_robot_simulator import MultiRobotSimulator
+
+    capability_registry = CapabilityRegistry()
+    capability_registry.register("navigation", ["kitchen", "bedroom"])
+
+    robot_registry = RobotRegistry()
+    robot_registry.register(
+        RobotDescriptor("robot-001", "Test Robot"),
+        adapter,
+        ["navigation"],
+    )
+    robot_registry.set_status("robot-001", RobotStatus.AVAILABLE)
+
+    orchestrator = TaskOrchestrator(
+        capability_registry=capability_registry,
+        multi_robot_simulator=MultiRobotSimulator(robot_registry),
+    )
+
+    return orchestrator, robot_registry
+
+
+def test_robot_aware_execution_preflights_all_assignments_before_starting():
+    from src.robotics.models import RobotStatus
+    from src.simulation.robot_simulator import SimulationResult
+
+    class TrackingAdapter:
+        robot_id = "robot-001"
+
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, action):
+            self.calls.append(action.action_id)
+            return SimulationResult(True, "Completed.")
+
+    adapter = TrackingAdapter()
+    orchestrator, registry = _build_robot_aware_orchestrator(adapter)
+
+    first = TaskAction(
+        action_id="first",
+        capability="navigation",
+        target="kitchen",
+        robot_id="robot-001",
+    )
+    second = TaskAction(
+        action_id="second",
+        capability="navigation",
+        target="bedroom",
+    )
+    plan = TaskPlan(
+        task_id="preflight-task",
+        user_instruction="Visit the kitchen and bedroom.",
+        graph=TaskGraph(actions={"first": first, "second": second}),
+        status=TaskStatus.VALIDATED,
+    )
+
+    from src.core.task_orchestrator import RobotAssignmentPreflightError
+
+    with pytest.raises(
+        RobotAssignmentPreflightError,
+        match="has no assigned robot",
+    ):
+        orchestrator.execute_plan(plan)
+
+    assert adapter.calls == []
+    assert plan.status == TaskStatus.VALIDATED
+    assert first.status == TaskStatus.PENDING
+    assert second.status == TaskStatus.PENDING
+    assert registry.get("robot-001").status == RobotStatus.AVAILABLE
+
+
+def test_robot_aware_execution_dispatches_and_persists_results():
+    from src.simulation.robot_simulator import SimulationResult
+
+    class TrackingAdapter:
+        robot_id = "robot-001"
+
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, action):
+            self.calls.append(action.action_id)
+            return SimulationResult(
+                True,
+                f"Simulated {action.target}.",
+            )
+
+    adapter = TrackingAdapter()
+    orchestrator, registry = _build_robot_aware_orchestrator(adapter)
+
+    first = TaskAction(
+        action_id="first",
+        capability="navigation",
+        target="kitchen",
+        robot_id="robot-001",
+    )
+    second = TaskAction(
+        action_id="second",
+        capability="navigation",
+        target="bedroom",
+        robot_id="robot-001",
+    )
+    plan = TaskPlan(
+        task_id="dispatch-task",
+        user_instruction="Visit the kitchen and bedroom.",
+        graph=TaskGraph(actions={"first": first, "second": second}),
+        status=TaskStatus.VALIDATED,
+    )
+
+    result = orchestrator.execute_plan(plan)
+
+    assert result.status == TaskStatus.COMPLETED
+    assert adapter.calls == ["first", "second"]
+    assert first.robot_id == "robot-001"
+    assert second.robot_id == "robot-001"
+    assert first.result_message == "Simulated kitchen."
+    assert second.result_message == "Simulated bedroom."
+    assert first.status == TaskStatus.COMPLETED
+    assert second.status == TaskStatus.COMPLETED
+    assert registry.get("robot-001").status.value == "available"
+
+
+def test_robot_aware_execution_persists_simulator_failure():
+    from src.simulation.robot_simulator import SimulationResult
+
+    class FailingAdapter:
+        robot_id = "robot-001"
+
+        def execute(self, action):
+            return SimulationResult(False, "Navigation failed.")
+
+    orchestrator, _ = _build_robot_aware_orchestrator(FailingAdapter())
+
+    action = TaskAction(
+        action_id="failed-action",
+        capability="navigation",
+        target="kitchen",
+        robot_id="robot-001",
+    )
+    plan = TaskPlan(
+        task_id="failed-dispatch-task",
+        user_instruction="Visit the kitchen.",
+        graph=TaskGraph(actions={"failed-action": action}),
+        status=TaskStatus.VALIDATED,
+    )
+
+    result = orchestrator.execute_plan(plan)
+
+    assert result.status == TaskStatus.FAILED
+    assert action.status == TaskStatus.FAILED
+    assert action.robot_id == "robot-001"
+    assert action.result_message == "Navigation failed."
+    assert action.failure_reason == "Navigation failed."
+
+
+def test_robot_aware_execution_marks_adapter_exception_interrupted():
+    from src.robotics.models import RobotStatus
+
+    class InterruptingAdapter:
+        robot_id = "robot-001"
+
+        def execute(self, action):
+            raise RuntimeError("Simulator connection lost.")
+
+    orchestrator, registry = _build_robot_aware_orchestrator(
+        InterruptingAdapter()
+    )
+
+    action = TaskAction(
+        action_id="interrupted-action",
+        capability="navigation",
+        target="kitchen",
+        robot_id="robot-001",
+    )
+    plan = TaskPlan(
+        task_id="interrupted-dispatch-task",
+        user_instruction="Visit the kitchen.",
+        graph=TaskGraph(actions={"interrupted-action": action}),
+        status=TaskStatus.VALIDATED,
+    )
+
+    with pytest.raises(RuntimeError, match="Simulator connection lost"):
+        orchestrator.execute_plan(plan)
+
+    assert plan.status == TaskStatus.INTERRUPTED
+    assert action.status == TaskStatus.INTERRUPTED
+    assert action.robot_id == "robot-001"
+    assert action.result_message == action.failure_reason
+    assert registry.get("robot-001").status == RobotStatus.ERROR

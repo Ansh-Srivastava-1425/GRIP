@@ -14,6 +14,12 @@ from src.core.robot_state_reconciler import (
     UnknownStateReconciler,
 )
 from src.simulation.robot_simulator import RobotSimulator
+from src.simulation.multi_robot_simulator import MultiRobotSimulator
+from src.robotics.models import RobotStatus
+
+
+class RobotAssignmentPreflightError(ValueError):
+    """Raised when robot assignments fail before execution starts."""
 
 
 class TaskOrchestrator:
@@ -26,6 +32,7 @@ class TaskOrchestrator:
         reconciler: RobotStateReconciler | None = None,
         planner: TaskPlanningEngine | None = None,
         action_schema_registry: ActionSchemaRegistry | None = None,
+        multi_robot_simulator: MultiRobotSimulator | None = None,
     ):
         self.planner = (
             planner
@@ -41,6 +48,13 @@ class TaskOrchestrator:
         )
         self.execution_manager = TaskExecutionManager()
         self.robot_executor = robot_executor or RobotSimulator()
+        if multi_robot_simulator is not None and not isinstance(
+            multi_robot_simulator, MultiRobotSimulator
+        ):
+            raise TypeError(
+                "Multi-robot simulator must be a MultiRobotSimulator."
+            )
+        self.multi_robot_simulator = multi_robot_simulator
         self.reconciler = (
             reconciler
             if reconciler is not None
@@ -76,12 +90,16 @@ class TaskOrchestrator:
         action: TaskAction,
         succeeded: bool,
         failure_reason: str | None = None,
+        result_message: str | None = None,
     ):
         if action.status != TaskStatus.EXECUTING:
             raise ValueError(
                 "Cannot report a result for an action "
                 "that is not executing."
             )
+
+        if result_message is not None:
+            action.result_message = result_message
 
         if succeeded:
             new_status = TaskStatus.COMPLETED
@@ -156,6 +174,40 @@ class TaskOrchestrator:
             ],
         )
 
+    def _preflight_robot_assignments(self, plan: TaskPlan) -> None:
+        """Validate every robot assignment before starting any action."""
+
+        if self.multi_robot_simulator is None:
+            return
+
+        registry = self.multi_robot_simulator.registry
+
+        for action in plan.actions:
+            if not action.robot_id:
+                raise RobotAssignmentPreflightError(
+                    f"Action '{action.action_id}' has no assigned robot."
+                )
+
+            try:
+                robot = registry.get(action.robot_id)
+            except KeyError as exc:
+                raise RobotAssignmentPreflightError(
+                    f"Action '{action.action_id}' references an "
+                    f"unregistered robot '{action.robot_id}'."
+                ) from exc
+
+            if action.capability not in robot.capabilities:
+                raise RobotAssignmentPreflightError(
+                    f"Robot '{action.robot_id}' does not support "
+                    f"'{action.capability}' for action '{action.action_id}'."
+                )
+
+            if robot.status != RobotStatus.AVAILABLE:
+                raise RobotAssignmentPreflightError(
+                    f"Robot '{action.robot_id}' is not available "
+                    f"(status: '{robot.status.value}')."
+                )
+
     def execute_plan(self, plan: TaskPlan) -> TaskPlan:
         """Execute a task plan while preserving interruption state."""
         if plan.status == TaskStatus.INTERRUPTED:
@@ -171,6 +223,8 @@ class TaskOrchestrator:
                 f"Cannot execute invalid task plan: {issues}"
             )
 
+        self._preflight_robot_assignments(plan)
+
         plan.status = TaskStatus.EXECUTING
 
         while True:
@@ -183,12 +237,19 @@ class TaskOrchestrator:
                 self._start_action(action)
 
                 try:
-                    result = self.robot_executor.execute(action)
+                    if self.multi_robot_simulator is not None:
+                        result = self.multi_robot_simulator.dispatch(
+                            action.robot_id,
+                            action,
+                        )
+                    else:
+                        result = self.robot_executor.execute(action)
                 except Exception:
                     action.failure_reason = (
                         "Execution was interrupted; the outcome is uncertain "
                         "and requires state reconciliation."
                     )
+                    action.result_message = action.failure_reason
 
                     self.execution_manager.transition_action(
                         action,
@@ -206,6 +267,7 @@ class TaskOrchestrator:
                     failure_reason=(
                         None if result.succeeded else result.message
                     ),
+                    result_message=result.message,
                 )
 
             self.update_blocked_actions(plan)

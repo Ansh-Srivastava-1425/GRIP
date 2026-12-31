@@ -1,8 +1,8 @@
 # GRIP — Backend API Architecture
 
-**Status:** Implemented — GRIP v0.3.0
-**Version:** 1.0
-**Scope:** AI Task Planning and Simulator Execution (GRIP v0.3.0)
+**Status:** Implemented — GRIP v0.5.0 Robot-Aware Task Execution
+**Version:** 1.1
+**Scope:** Task planning, explicit robot assignment, robot inventory, and simulator-only robot-aware execution
 
 ## 1. Purpose
 
@@ -113,17 +113,30 @@ Importing the API application must not execute robot actions or initiate LLM req
 
 ## 5. Current Safety Boundary
 
-The v0.3 API supports task planning and controlled simulator execution. Physical robot execution is not enabled.
+The v0.5 API supports task planning, explicit robot assignment, robot
+inventory inspection, and controlled simulator execution. Physical robot
+execution is not enabled.
 
 The API exposes:
 - System health and application information.
 - Registered capabilities.
 - Task creation from natural-language instructions.
-- Task inspection and simulator execution.
+- Task inspection.
+- Explicit action-to-robot assignment.
+- Read-only robot inventory.
+- Robot-aware simulator execution.
 
-Robot inventory, safety-event history, reconciliation history, and recovery recommendations remain deferred because their authoritative application-level models and lifecycle are not yet implemented.
+The assignment endpoint delegates to `RobotAssignmentService`. It validates
+the complete assignment batch before mutating the plan. The orchestrator
+preflights every assigned robot before execution, then dispatches actions
+through `MultiRobotSimulator`. The registry's execution claim is the final
+atomic availability check. The API runtime lock serializes assignment and
+execution operations within one process.
 
-Execution is restricted to stored, previously validated task plans and the supported RobotSimulator implementation. Arbitrary client-supplied action plans and custom physical executors are not accepted.
+Execution is restricted to stored, previously validated plans with complete
+valid assignments and registered simulator adapters. Arbitrary client-supplied
+action plans, automatic robot assignment, parallel task execution, and custom
+physical executors are not accepted.
 
 The API must not expose endpoints that:
 - Modify execution statuses outside the task lifecycle or orchestrator.
@@ -148,10 +161,12 @@ In particular:
 
 ## 7. Robot Representation
 
-The current API does not expose robot inventory, physical connectivity,
-or robot telemetry.
+The API exposes read-only robot inventory through `GET /api/v1/robots`.
+It does not expose robot registration or lifecycle mutation, physical
+connectivity, or live robot telemetry.
 
-When robot integration is introduced, API responses must distinguish:
+Task action responses include the assigned `robot_id` and `result_message`
+when available. API responses must distinguish:
 
 - Configured robot information.
 - Simulated execution.
@@ -209,8 +224,10 @@ Potential future extensions include:
 - Persistent task storage.
 - Authentication and authorization.
 - WebSocket event streaming.
-- Multiple robot adapters.
-- Physical robot connectivity.
+- Controlled robot registration and lifecycle management.
+- Physical robot connectivity and verified telemetry.
 - User-approved execution and recovery workflows.
+- Carefully validated parallel scheduling and multi-robot coordination.
 
-These capabilities must be introduced through explicit architectural decisions rather than silently expanding the initial API.
+These capabilities require explicit architectural decisions, safety analysis,
+and tests. They are not implied by the v0.5 simulator integration.

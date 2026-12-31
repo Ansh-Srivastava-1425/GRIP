@@ -70,7 +70,7 @@ def test_runtime_uses_default_application_settings(monkeypatch):
 
     assert runtime.settings == ApplicationSettings()
     assert runtime.settings.name == "GRIP"
-    assert runtime.settings.version == "0.4.0"
+    assert runtime.settings.version == "0.5.0"
     assert runtime.settings.environment == "development"
 
 
@@ -228,3 +228,14 @@ def test_runtime_instances_have_independent_execution_locks():
     second_runtime = create_application_runtime()
 
     assert first_runtime.execution_lock is not second_runtime.execution_lock
+
+
+
+def test_runtime_shares_robot_registry_with_assignment_and_dispatch():
+    runtime = create_application_runtime()
+
+    assert runtime.robot_assignment_service.registry is runtime.robot_registry
+    assert (
+        runtime.orchestrator.multi_robot_simulator.registry
+        is runtime.robot_registry
+    )

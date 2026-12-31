@@ -21,6 +21,8 @@ class TaskAction:
     parameters: dict[str, Any] = field(default_factory=dict)
     status: TaskStatus = TaskStatus.PENDING
     failure_reason: str | None = None
+    robot_id: str | None = None
+    result_message: str | None = None
 
 
 @dataclass

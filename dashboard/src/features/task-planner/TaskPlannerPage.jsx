@@ -27,11 +27,23 @@ function getPlanningErrorMessage(error) {
     if (error.code === 'NETWORK_ERROR') {
       return 'Unable to connect to the GRIP API. Check that the backend is running.'
     }
-
-    return 'GRIP could not complete the planning request. Please try again.'
   }
 
-  return 'An unexpected error occurred while planning this task.'
+  return 'GRIP could not complete the planning request. Please try again.'
+}
+
+function getAssignmentErrorMessage(error) {
+  if (error instanceof ApiError) {
+    if (error.code === 'ROBOT_ASSIGNMENT_REJECTED') {
+      return `Robot assignment rejected: ${error.message}`
+    }
+
+    if (error.code === 'NETWORK_ERROR') {
+      return 'Unable to connect to GRIP while assigning robots.'
+    }
+  }
+
+  return 'GRIP could not save the robot assignments. Please try again.'
 }
 
 function StatusPill({ status }) {
@@ -44,7 +56,20 @@ function StatusPill({ status }) {
   )
 }
 
-function TaskActionCard({ action, index }) {
+function TaskActionCard({
+  action,
+  index,
+  robots,
+  selectedRobotId,
+  onRobotChange,
+  disabled,
+}) {
+  const eligibleRobots = robots.filter(
+    (robot) =>
+      robot.status === 'available' &&
+      robot.capabilities.includes(action.capability),
+  )
+
   return (
     <article className="task-action-card">
       <div className="task-action-number">
@@ -64,15 +89,62 @@ function TaskActionCard({ action, index }) {
           <span>{action.target || 'Not specified'}</span>
         </div>
 
+        <label
+          className="task-assignment-label"
+          htmlFor={`robot-assignment-${action.action_id}`}
+        >
+          ASSIGNED ROBOT
+        </label>
+
+        <select
+          id={`robot-assignment-${action.action_id}`}
+          className="task-assignment-select"
+          value={selectedRobotId}
+          onChange={(event) => onRobotChange(action.action_id, event.target.value)}
+          disabled={disabled || eligibleRobots.length === 0}
+        >
+          <option value="">
+            {eligibleRobots.length > 0
+              ? 'Select an available robot'
+              : 'No eligible robot available'}
+          </option>
+
+          {eligibleRobots.map((robot) => (
+            <option key={robot.robot_id} value={robot.robot_id}>
+              {robot.name} ({robot.robot_id})
+            </option>
+          ))}
+        </select>
+
+        {eligibleRobots.length === 0 && (
+          <p className="task-assignment-hint" role="status">
+            No available registered robot supports this capability.
+          </p>
+        )}
+
         <span className="task-action-id">{action.action_id}</span>
       </div>
     </article>
   )
 }
 
-function TaskPlanResult({ task }) {
+function TaskPlanResult({
+  task,
+  robots,
+  selections,
+  onRobotChange,
+  onAssign,
+  isAssigning,
+  assignmentError,
+  robotLoadError,
+}) {
   const actions = task.actions ?? []
   const dependencies = task.dependencies ?? []
+  const allAssigned =
+    actions.length > 0 &&
+    actions.every((action) => Boolean(selections[action.action_id]))
+
+  const canAssign = task.status === 'validated' && allAssigned
 
   return (
     <section className="task-planner-result panel" aria-labelledby="task-result-title">
@@ -112,7 +184,7 @@ function TaskPlanResult({ task }) {
 
       <div className="task-result-section">
         <div className="task-result-section-heading">
-          <h3>Task actions</h3>
+          <h3>Task actions and robot assignments</h3>
           <span>{actions.length} actions</span>
         </div>
 
@@ -123,6 +195,10 @@ function TaskPlanResult({ task }) {
                 key={action.action_id}
                 action={action}
                 index={index}
+                robots={robots}
+                selectedRobotId={selections[action.action_id] ?? ''}
+                onRobotChange={onRobotChange}
+                disabled={isAssigning || task.status !== 'validated'}
               />
             ))}
           </div>
@@ -132,6 +208,49 @@ function TaskPlanResult({ task }) {
           </p>
         )}
       </div>
+
+      {robotLoadError && (
+        <div className="task-planner-error" role="alert">
+          <AlertCircle size={18} />
+          <span>{robotLoadError}</span>
+        </div>
+      )}
+
+      {assignmentError && (
+        <div className="task-planner-error" role="alert">
+          <AlertCircle size={18} />
+          <span>{assignmentError}</span>
+        </div>
+      )}
+
+      {actions.length > 0 && (
+        <div className="task-assignment-footer">
+          <p className="task-planner-muted">
+            {allAssigned
+              ? 'Every action has an explicit robot assignment.'
+              : 'Select an eligible robot for every action before saving assignments.'}
+          </p>
+
+          <button
+            className="task-planner-submit"
+            type="button"
+            onClick={onAssign}
+            disabled={!canAssign || isAssigning}
+          >
+            {isAssigning ? (
+              <>
+                <LoaderCircle className="task-planner-spinner" size={17} />
+                Saving assignments...
+              </>
+            ) : (
+              <>
+                <CheckCircle2 size={17} />
+                Save robot assignments
+              </>
+            )}
+          </button>
+        </div>
+      )}
 
       {dependencies.length > 0 && (
         <div className="task-result-section">
@@ -159,8 +278,8 @@ function TaskPlanResult({ task }) {
       <div className="task-plan-safety-footer">
         <ShieldCheck size={17} />
         <span>
-          This plan has been generated for review only. No robot commands
-          have been executed.
+          Robot assignments are saved for review. Assigning robots does not
+          execute commands or interact with physical hardware.
         </span>
       </div>
     </section>
@@ -170,8 +289,13 @@ function TaskPlanResult({ task }) {
 function TaskPlannerPage({ onTaskCreated }) {
   const [instruction, setInstruction] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isAssigning, setIsAssigning] = useState(false)
   const [task, setTask] = useState(null)
+  const [robots, setRobots] = useState([])
+  const [selections, setSelections] = useState({})
   const [error, setError] = useState('')
+  const [assignmentError, setAssignmentError] = useState('')
+  const [robotLoadError, setRobotLoadError] = useState('')
   const [validationMessage, setValidationMessage] = useState('')
 
   async function handleSubmit(event) {
@@ -193,18 +317,84 @@ function TaskPlannerPage({ onTaskCreated }) {
 
     setValidationMessage('')
     setError('')
+    setAssignmentError('')
+    setRobotLoadError('')
     setTask(null)
+    setRobots([])
+    setSelections({})
     setIsSubmitting(true)
 
     try {
       const plannedTask = await gripApi.createTask(normalizedInstruction)
-
       setTask(plannedTask)
       onTaskCreated?.()
+
+      try {
+        const robotResponse = await gripApi.getRobots()
+        setRobots(robotResponse.items ?? [])
+      } catch {
+        setRobotLoadError(
+          'The task was created, but the robot registry could not be loaded. Refresh and try again.',
+        )
+      }
     } catch (requestError) {
       setError(getPlanningErrorMessage(requestError))
     } finally {
       setIsSubmitting(false)
+    }
+  }
+
+  function handleRobotChange(actionId, robotId) {
+    setSelections((current) => ({
+      ...current,
+      [actionId]: robotId,
+    }))
+    setAssignmentError('')
+  }
+
+  async function handleAssign() {
+    if (!task || task.status !== 'validated') {
+      return
+    }
+
+    const assignments = (task.actions ?? []).map((action) => ({
+      action_id: action.action_id,
+      robot_id: selections[action.action_id],
+    }))
+
+    if (
+      assignments.length === 0 ||
+      assignments.some((assignment) => !assignment.robot_id)
+    ) {
+      setAssignmentError(
+        'Select an available compatible robot for every action.',
+      )
+      return
+    }
+
+    setIsAssigning(true)
+    setAssignmentError('')
+
+    try {
+      const updatedTask = await gripApi.assignTaskRobots(
+        task.task_id,
+        assignments,
+      )
+
+      setTask(updatedTask)
+      setSelections(
+        Object.fromEntries(
+          updatedTask.actions.map((action) => [
+            action.action_id,
+            action.robot_id ?? '',
+          ]),
+        ),
+      )
+      onTaskCreated?.()
+    } catch (requestError) {
+      setAssignmentError(getAssignmentErrorMessage(requestError))
+    } finally {
+      setIsAssigning(false)
     }
   }
 
@@ -227,10 +417,11 @@ function TaskPlannerPage({ onTaskCreated }) {
         </div>
 
         <div>
-          <strong>Planning mode only</strong>
+          <strong>Planning and assignment only</strong>
           <p>
-            GRIP will interpret and validate your instruction. This module
-            does not execute robot commands or interact with physical hardware.
+            GRIP interprets and validates instructions, then lets you assign
+            registered robots. This module does not execute commands or
+            interact with physical hardware.
           </p>
         </div>
 
@@ -299,7 +490,7 @@ function TaskPlannerPage({ onTaskCreated }) {
           <div className="task-planner-form-footer">
             <span className="task-planner-submit-note">
               <ShieldCheck size={15} />
-              Validation only · No hardware execution
+              Validation and assignment only · No execution
             </span>
 
             <button
@@ -324,7 +515,16 @@ function TaskPlannerPage({ onTaskCreated }) {
       </section>
 
       {task ? (
-        <TaskPlanResult task={task} />
+        <TaskPlanResult
+          task={task}
+          robots={robots}
+          selections={selections}
+          onRobotChange={handleRobotChange}
+          onAssign={handleAssign}
+          isAssigning={isAssigning}
+          assignmentError={assignmentError}
+          robotLoadError={robotLoadError}
+        />
       ) : (
         <div className="task-planner-empty">
           <div className="task-planner-empty-icon">

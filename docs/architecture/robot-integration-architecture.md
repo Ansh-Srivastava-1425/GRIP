@@ -1,7 +1,7 @@
 # GRIP — Robot Integration Architecture
 
-**Status:** Implemented — GRIP v0.4.0 Robot Integration Foundation
-**Scope:** Robot abstraction, registration, lifecycle management, per-robot capability discovery, simulator adapter, standalone multi-robot simulation, and read-only robot inventory API/dashboard visibility
+**Status:** Implemented — GRIP v0.5.0 Robot-Aware Task Execution
+**Scope:** Robot abstraction, registry and lifecycle, explicit task-action assignment, simulator dispatch, robot-aware execution, API integration, and dashboard visibility
 
 ## 1. Purpose
 
@@ -137,57 +137,108 @@ It validates robot IDs and action inputs, rejects simulator subclasses and other
 
 This is a software adapter around the existing simulator. It is not a physical robot driver and does not establish a network or hardware connection.
 
-### 5.1 Standalone Multi-Robot Simulation
+### 5.1 Multi-Robot Simulation and Task Dispatch
 
-Implemented in `src/simulation/multi_robot_simulator.py`.
+The multi-robot simulator provides controlled simulator dispatch to a
+specific registered robot. It does not independently select robots or
+make assignment decisions.
 
-`MultiRobotSimulator` accepts an explicit robot ID and a `TaskAction`, claims
-the selected robot through `RobotRegistry`, and executes through its registered
-adapter. It returns a `RobotDispatchResult` containing the robot ID, action ID,
-success flag and result message.
+GRIP v0.5.0 connects this simulator to task orchestration. Each task
+action must have an explicit robot assignment before execution.
 
-The dispatcher does not assign robots automatically or coordinate task
-dependencies. Same-robot concurrent dispatches are rejected by the registry;
-different registered robots can execute concurrently. Reservation tokens
-prevent an earlier dispatch from releasing a newer reservation after an
-external lifecycle change. Such a lifecycle change invalidates the registry
-reservation but does not cancel an adapter call that is already running.
+Dispatch uses the assigned robot identifier and the robot registry's
+execution-claim mechanism. If the robot cannot be claimed, execution
+fails safely rather than silently selecting another robot.
 
-This is a standalone simulation foundation. It does not change the existing
-v0.3 task-orchestration execution path or its API safety boundary.
+Task actions continue to execute sequentially in dependency order.
+Supporting multiple robots does not imply parallel task execution.
 
 ## 6. Application Runtime
 
-`ApplicationRuntime` owns a `RobotRegistry`. Each runtime receives an independent, initially empty registry.
+The application runtime owns a shared RobotRegistry, a
+RobotAssignmentService, a MultiRobotSimulator, and the task orchestration
+components.
 
-Runtime construction does not register a robot, connect an adapter, start a robot or execute an action. Registration is explicit.
+The assignment service and simulator use the same registry instance.
+This ensures that assignment validation and execution dispatch operate
+against the same registered robot inventory and lifecycle state.
 
-The existing global `CapabilityRegistry` remains the capability source used by the v0.3 task planner and orchestrator.
+## 7. Robot-Aware Assignment and Execution
 
-Per-robot capabilities stored in `RobotRegistry` are registration metadata.
-The standalone multi-robot dispatcher uses them to validate an explicitly
-selected robot before execution. They are not yet used by the v0.3 task
-planner or orchestrator for automatic robot assignment or execution.
+GRIP v0.5.0 introduces explicit robot assignment as a separate
+application-level stage after task planning.
 
-## 7. Execution and Safety Boundaries
+### 7.1 Task Model
 
-The robot registry and simulator adapter are used by the standalone
-multi-robot dispatcher, but are not yet connected to the existing
-task-orchestration execution path.
+Each TaskAction may contain:
+- `robot_id`: the explicitly assigned registered robot.
+- `result_message`: the simulator execution result or failure detail.
 
-Current limitations:
+Task dependencies and existing execution-state tracking remain intact.
 
-- `TaskAction` does not contain a `robot_id` field.
-- The planner does not assign actions to registered robots.
-- The orchestrator does not dispatch through `RobotRegistry`; the standalone multi-robot simulator is separate.
-- The API exposes a read-only `GET /api/v1/robots` inventory endpoint. It does not expose robot registration or lifecycle mutation endpoints.
-- The dashboard provides a Robot Fleet page showing registered robot metadata, software-managed status and declared capabilities.
-- The dashboard does not provide robot registration, lifecycle mutation or execution controls.
-- No ROS 2, network or physical hardware adapter is implemented.
+### 7.2 Assignment Validation
 
-The existing API execution safety boundary remains unchanged: task execution is restricted to the supported `RobotSimulator` implementation.
+The RobotAssignmentService validates the complete assignment batch
+before mutating the task.
 
-Registration and execution are separate operations. Registering an adapter must never implicitly connect hardware or initiate execution.
+It verifies that:
+- The task is in the VALIDATED state.
+- Every task action has exactly one assignment.
+- Every referenced robot exists in the registry.
+- Each robot supports the action's required capability.
+- Each robot is AVAILABLE.
+
+An invalid or incomplete batch is rejected atomically. Assignments can
+be changed while the task remains VALIDATED.
+
+The language-model interpreter does not select robots. It remains
+responsible for interpreting the requested task and producing the task
+actions, capabilities, parameters, and dependencies.
+
+### 7.3 Execution Preflight and Dispatch
+
+Before execution begins, the orchestrator checks all action assignments
+against the current registry state.
+
+Execution is rejected before any action starts if an assignment is
+missing, the robot is unknown, the required capability is unsupported,
+or the robot is not AVAILABLE.
+
+Actions are dispatched through MultiRobotSimulator using their explicit
+robot assignments. The registry's atomic execution claim provides the
+final availability check at dispatch time.
+
+A robot that becomes unavailable after preflight causes safe execution
+failure. GRIP does not silently reassign the action to another robot.
+
+Actions continue to execute sequentially while respecting their
+dependency order. Parallel multi-robot scheduling is not part of v0.5.0.
+
+### 7.4 API and Dashboard Integration
+
+The API exposes explicit task-action assignment and robot inventory
+visibility. Assignment validation failures are returned without
+partially changing the task.
+
+Task action responses expose the assigned robot and simulator result.
+The dashboard displays assignments, robot execution status, and
+action-level results.
+
+### 7.5 Current Safety and Scope Limits
+
+The v0.5.0 execution path is simulator-only.
+
+It does not provide:
+- Physical robot command execution.
+- ROS 2 or hardware integration.
+- Automatic robot selection or reassignment.
+- Parallel multi-robot scheduling.
+- Autonomous fleet coordination.
+- Robot registration or lifecycle-management API endpoints.
+
+The registry must contain explicitly registered robots. A newly
+registered robot is not assumed to be AVAILABLE, and an empty registry
+does not produce simulated or fabricated robot inventory.
 
 ## 8. Testing Expectations
 
@@ -200,13 +251,18 @@ Full regression checks:
 - Dashboard lint: `npm run lint`
 - Dashboard build: `npm run build`
 
-## 9. Planned Extensions — Not Yet Implemented
+## 9. Future Extensions — Not Yet Implemented
 
-The broader v0.4 direction includes:
+Potential future work, subject to separate design and validation,
+includes:
 
-- Robot-aware task assignment and integration with the existing task-orchestration path.
-- Future ROS 2 or hardware adapter boundaries, without enabling physical execution by default.
+- Controlled automatic robot assignment.
+- Parallel execution and dependency-aware scheduling across robots.
+- Physical robot adapters and hardware integration.
+- ROS 2 integration.
+- Robot telemetry and health monitoring.
+- Persistent execution recovery and reconciliation.
+- Expanded fleet coordination and operational safety mechanisms.
 
-Future implementations must distinguish configured identity, simulated execution, verified physical connectivity and actual physical telemetry.
-
-Physical execution requires a separate safety, authorization and verification design.
+These are future directions, not capabilities delivered by GRIP
+v0.5.0.

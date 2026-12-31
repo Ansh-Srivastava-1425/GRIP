@@ -115,6 +115,55 @@ describe('GRIP API client', () => {
     )
   })
 
+  it('submits explicit robot assignments using an encoded task ID', async () => {
+    const task = {
+      task_id: 'task/123',
+      status: 'validated',
+      actions: [
+        {
+          action_id: 'action-1',
+          robot_id: 'robot-001',
+          result_message: null,
+        },
+      ],
+      dependencies: [],
+    }
+
+    const assignments = [
+      { action_id: 'action-1', robot_id: 'robot-001' },
+    ]
+    const fetchMock = vi.fn().mockResolvedValue(mockResponse(task))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      gripApi.assignTaskRobots('task/123', assignments),
+    ).resolves.toEqual(task)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/tasks/task%2F123/assignments',
+      {
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        method: 'POST',
+        body: JSON.stringify({ assignments }),
+      },
+    )
+  })
+
+  it('rejects invalid robot assignment requests before making a request', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(() => gripApi.assignTaskRobots('  ', [
+      { action_id: 'action-1', robot_id: 'robot-001' },
+    ])).toThrow(TypeError)
+
+    expect(() => gripApi.assignTaskRobots('task-1', [])).toThrow(TypeError)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('executes a task using an encoded ID and POST request', async () => {
     const task = {
       task_id: 'task/123',

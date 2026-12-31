@@ -311,9 +311,20 @@
 }
 
 .monitor-action-target,
+.monitor-action-assignment,
+.monitor-action-result,
 .monitor-action-error {
   color: var(--color-text-secondary);
   font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.monitor-action-assignment {
+  color: var(--color-text-primary);
+}
+
+.monitor-action-result {
+  color: var(--color-success);
 }
 
 .monitor-action-error {

@@ -5,12 +5,14 @@ from threading import Lock
 from src.ai.llm_client import LLMClient
 from src.ai.llm_task_interpreter import LLMTaskInterpreter
 from src.application.task_repository import TaskRepository
+from src.application.robot_assignment_service import RobotAssignmentService
 from src.application.task_service import TaskService
 from src.core.capability_registry import CapabilityRegistry
 from src.core.action_schema_registry import ActionSchemaRegistry
 from src.core.task_orchestrator import TaskOrchestrator
 from src.core.task_planner import TaskPlanningEngine
 from src.robotics.registry import RobotRegistry
+from src.simulation.multi_robot_simulator import MultiRobotSimulator
 
 
 @dataclass(frozen=True)
@@ -18,7 +20,7 @@ class ApplicationSettings:
     """Configuration shared by the GRIP application."""
 
     name: str = "GRIP"
-    version: str = "0.4.0"
+    version: str = "0.5.0"
     environment: str = "development"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b"
@@ -71,6 +73,7 @@ class ApplicationRuntime:
     task_service: TaskService
     orchestrator: TaskOrchestrator
     robot_registry: RobotRegistry
+    robot_assignment_service: RobotAssignmentService
     execution_lock: Lock = field(default_factory=Lock)
 
 
@@ -112,10 +115,13 @@ def create_application_runtime(
         repository=task_repository,
     )
 
+    multi_robot_simulator = MultiRobotSimulator(robot_registry)
     orchestrator = TaskOrchestrator(
         capability_registry=capability_registry,
         planner=task_planner,
+        multi_robot_simulator=multi_robot_simulator,
     )
+    robot_assignment_service = RobotAssignmentService(robot_registry)
 
     return ApplicationRuntime(
         settings=application_settings,
@@ -126,4 +132,5 @@ def create_application_runtime(
         task_service=task_service,
         orchestrator=orchestrator,
         robot_registry=robot_registry,
+        robot_assignment_service=robot_assignment_service,
     )

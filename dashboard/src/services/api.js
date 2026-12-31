@@ -75,6 +75,24 @@ export const gripApi = {
     return request(`/tasks/${encodeURIComponent(taskId)}`)
   },
 
+  assignTaskRobots: (taskId, assignments) => {
+    if (typeof taskId !== 'string' || taskId.trim() === '') {
+      throw new TypeError('A valid task ID is required.')
+    }
+
+    if (!Array.isArray(assignments) || assignments.length === 0) {
+      throw new TypeError('At least one robot assignment is required.')
+    }
+
+    return request(
+      `/tasks/${encodeURIComponent(taskId)}/assignments`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ assignments }),
+      },
+    )
+  },
+
   executeTask: (taskId) => {
     if (typeof taskId !== 'string' || taskId.trim() === '') {
       throw new TypeError('A valid task ID is required.')
