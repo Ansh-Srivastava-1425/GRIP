@@ -80,6 +80,15 @@ Available operations:
 - `list_robots`
 - `set_status`
 - `supports`
+- `find_by_capability`
+- `list_capabilities`
+
+`find_by_capability` returns immutable registration snapshots in sorted
+robot-ID order. `list_capabilities` returns sorted, unique capability names
+for one robot or across the registry. Both discovery operations include
+registered robots regardless of lifecycle status. Discovery describes
+declared capabilities; it does not imply that a robot is available,
+connected or safe to execute.
 
 Status updates enforce the following lifecycle transitions:
 
@@ -153,7 +162,6 @@ Full regression checks:
 
 The broader v0.4 direction includes:
 
-- Safe per-robot capability association and discovery.
 - Multi-robot simulation and robot-aware task assignment and dispatch.
 - Dashboard visibility into registered robots, status and capabilities.
 - Future ROS 2 or hardware adapter boundaries, without enabling physical execution by default.

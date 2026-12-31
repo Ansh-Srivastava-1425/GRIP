@@ -382,3 +382,141 @@ def test_registry_allows_idempotent_status_updates(descriptor, adapter):
     second = registry.set_status("robot-001", RobotStatus.AVAILABLE)
 
     assert first.status == second.status == RobotStatus.AVAILABLE
+
+
+def test_registry_lists_capabilities_for_one_robot():
+    registry = RobotRegistry()
+    registry.register(
+        RobotDescriptor("robot-001", "Robot A"),
+        FakeAdapter("robot-001"),
+        ["navigation", "mapping", "navigation"],
+    )
+
+    assert registry.list_capabilities("robot-001") == (
+        "mapping",
+        "navigation",
+    )
+
+
+def test_registry_lists_unique_capabilities_across_all_robots():
+    registry = RobotRegistry()
+
+    registry.register(
+        RobotDescriptor("robot-b", "Robot B"),
+        FakeAdapter("robot-b"),
+        ["navigation", "mapping"],
+    )
+    registry.register(
+        RobotDescriptor("robot-a", "Robot A"),
+        FakeAdapter("robot-a"),
+        ["navigation", "manipulation"],
+    )
+
+    assert registry.list_capabilities() == (
+        "manipulation",
+        "mapping",
+        "navigation",
+    )
+
+
+def test_registry_returns_empty_capabilities_when_no_robots_registered():
+    assert RobotRegistry().list_capabilities() == ()
+
+
+def test_registry_returns_empty_capabilities_for_robot_without_capabilities():
+    registry = RobotRegistry()
+    registry.register(
+        RobotDescriptor("robot-001", "Robot A"),
+        FakeAdapter("robot-001"),
+    )
+
+    assert registry.list_capabilities("robot-001") == ()
+
+
+def test_registry_finds_all_robots_by_capability_in_stable_order():
+    registry = RobotRegistry()
+
+    registry.register(
+        RobotDescriptor("robot-b", "Robot B"),
+        FakeAdapter("robot-b"),
+        ["navigation"],
+    )
+    registry.register(
+        RobotDescriptor("robot-a", "Robot A"),
+        FakeAdapter("robot-a"),
+        ["navigation", "mapping"],
+    )
+    registry.register(
+        RobotDescriptor("robot-c", "Robot C"),
+        FakeAdapter("robot-c"),
+        ["mapping"],
+    )
+
+    matches = registry.find_by_capability(" navigation ")
+
+    assert tuple(
+        item.descriptor.robot_id for item in matches
+    ) == ("robot-a", "robot-b")
+
+
+def test_registry_capability_discovery_includes_all_statuses():
+    registry = RobotRegistry()
+
+    registry.register(
+        RobotDescriptor("robot-001", "Robot A"),
+        FakeAdapter("robot-001"),
+        ["navigation"],
+    )
+    registry.set_status("robot-001", RobotStatus.AVAILABLE)
+    registry.set_status("robot-001", RobotStatus.OFFLINE)
+
+    matches = registry.find_by_capability("navigation")
+
+    assert len(matches) == 1
+    assert matches[0].status == RobotStatus.OFFLINE
+
+
+def test_registry_returns_empty_tuple_for_unknown_capability():
+    registry = RobotRegistry()
+    registry.register(
+        RobotDescriptor("robot-001", "Robot A"),
+        FakeAdapter("robot-001"),
+        ["navigation"],
+    )
+
+    assert registry.find_by_capability("manipulation") == ()
+
+
+@pytest.mark.parametrize("capability", ["", " ", None, 123])
+def test_registry_rejects_invalid_capability_discovery(capability):
+    with pytest.raises(ValueError):
+        RobotRegistry().find_by_capability(capability)
+
+
+@pytest.mark.parametrize("robot_id", ["", " ", 123])
+def test_registry_rejects_invalid_robot_capability_lookup(robot_id):
+    registry = RobotRegistry()
+
+    with pytest.raises(RobotNotFoundError):
+        registry.list_capabilities(robot_id)
+
+
+def test_registry_raises_for_unknown_robot_capability_lookup():
+    with pytest.raises(RobotNotFoundError):
+        RobotRegistry().list_capabilities("unknown")
+
+
+def test_registry_discovery_returns_immutable_snapshots():
+    registry = RobotRegistry()
+    registry.register(
+        RobotDescriptor("robot-001", "Robot A"),
+        FakeAdapter("robot-001"),
+        ["navigation"],
+    )
+
+    matches = registry.find_by_capability("navigation")
+
+    with pytest.raises(AttributeError):
+        matches[0].capabilities.add("manipulation")
+
+    assert registry.list_capabilities("robot-001") == ("navigation",)

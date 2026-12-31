@@ -196,6 +196,47 @@ class RobotRegistry:
             robot = self._robots.get(robot_id)
             return robot is not None and capability.strip() in robot.capabilities
 
+    def find_by_capability(
+        self,
+        capability: str,
+    ) -> tuple[RobotRegistration, ...]:
+        """Return all registered robots declaring a capability."""
+
+        if not isinstance(capability, str) or not capability.strip():
+            raise ValueError("Capability must be a non-empty string.")
+
+        capability = capability.strip()
+
+        with self._lock:
+            return tuple(
+                self._snapshot(robot_id)
+                for robot_id in sorted(self._robots)
+                if capability in self._robots[robot_id].capabilities
+            )
+
+    def list_capabilities(
+        self,
+        robot_id: str | None = None,
+    ) -> tuple[str, ...]:
+        """List capabilities for one robot or across the entire registry."""
+
+        with self._lock:
+            if robot_id is not None:
+                if not self._valid_robot_id(robot_id):
+                    raise RobotNotFoundError(robot_id)
+
+                robot = self._robots.get(robot_id)
+                if robot is None:
+                    raise RobotNotFoundError(robot_id)
+
+                return tuple(sorted(robot.capabilities))
+
+            return tuple(sorted({
+                capability
+                for robot in self._robots.values()
+                for capability in robot.capabilities
+            }))
+
     @staticmethod
     def _valid_robot_id(robot_id: object) -> bool:
         return isinstance(robot_id, str) and bool(robot_id.strip())
