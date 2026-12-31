@@ -18,7 +18,7 @@ class ApplicationSettings:
     """Configuration shared by the GRIP application."""
 
     name: str = "GRIP"
-    version: str = "0.3.0"
+    version: str = "0.4.0"
     environment: str = "development"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b"

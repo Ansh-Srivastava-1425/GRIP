@@ -27,9 +27,11 @@ The initial development environment is a simulated smart home, with the architec
 
 **Development branch:** `dev`
 
-**Latest completed release:** GRIP v0.3.0 — AI Task Planning and Simulator Execution.
+**Latest completed release:** GRIP v0.4.0 — Robot Integration Foundation.
 
-**Current development milestone:** GRIP v0.4.0 — Robot Integration Foundation (in progress).
+**Previous release:** GRIP v0.3.0 — AI Task Planning and Simulator Execution.
+
+**Next development milestone:** Not yet defined.
 
 The completed v0.3.0 implementation includes:
 

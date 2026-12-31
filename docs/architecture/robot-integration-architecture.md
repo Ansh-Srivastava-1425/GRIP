@@ -1,6 +1,6 @@
 # GRIP — Robot Integration Architecture
 
-**Status:** In progress — GRIP v0.4.0 foundation
+**Status:** Implemented — GRIP v0.4.0 Robot Integration Foundation
 **Scope:** Robot abstraction, registration, lifecycle management, per-robot capability discovery, simulator adapter, standalone multi-robot simulation, and read-only robot inventory API/dashboard visibility
 
 ## 1. Purpose

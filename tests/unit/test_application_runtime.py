@@ -70,7 +70,7 @@ def test_runtime_uses_default_application_settings(monkeypatch):
 
     assert runtime.settings == ApplicationSettings()
     assert runtime.settings.name == "GRIP"
-    assert runtime.settings.version == "0.3.0"
+    assert runtime.settings.version == "0.4.0"
     assert runtime.settings.environment == "development"
 
 
