@@ -50,29 +50,36 @@ Preview the production build:
 
 - components/layout: application layout components
 - components/ui: reusable UI elements
-- data: demonstration data
+- data: demonstration data used by dashboard overview components
 - features/overview: dashboard overview feature
+- features/task-planner: backend-connected natural-language task planning
+- features/execution-monitor: validated simulator task execution and monitoring
+- services: backend API client
 - styles: design tokens and global styles
 - test: test environment setup
 
 ## Current Features
 
-- Responsive operations dashboard
-- Robot fleet overview
-- Platform metrics
-- Recent activity
-- Safety and recovery overview
-- Application navigation
-- Automated component tests
+- Responsive operations dashboard and application navigation
+- Backend-connected system health, application information, capabilities, and task data
+- Natural-language task planning through the GRIP API
+- Structured task and dependency presentation
+- Execution Monitor for stored, validated task plans
+- Simulator-only task execution with action and task status updates
+- Execution safety notices and interruption handling
+- Automated component and integration tests
 
 ## Integration Status
 
-The dashboard currently uses illustrative demonstration data.
+The Task Planner and Execution Monitor communicate with the Python FastAPI
+backend through the dashboard API client.
 
-It is NOT connected to the Python backend or live robots.
+Task planning and simulator execution are implemented. Task execution is
+restricted to the supported simulator; physical robot execution is disabled.
 
-Backend API integration, real robot telemetry, task execution events,
-and live monitoring are planned development work.
+Some overview content still uses illustrative demonstration data. The
+dashboard does not currently provide verified physical robot connectivity,
+live robot telemetry, or real-world fleet monitoring.
 
 ## Engineering Principles
 

@@ -1,8 +1,8 @@
 # GRIP — Backend API Architecture
 
-**Status:** Completed baseline — GRIP v0.2
+**Status:** Implemented — GRIP v0.3.0
 **Version:** 1.0
-**Scope:** Backend Integration Foundation (GRIP v0.2)
+**Scope:** AI Task Planning and Simulator Execution (GRIP v0.3.0)
 
 ## 1. Purpose
 
@@ -12,7 +12,7 @@ The API exposes application state and coordinates approved application-level ope
 
 ## 2. Architectural Boundaries
 
-The backend is divided into four principal layers.
+The backend is organized into API, application, core, AI and simulation layers.
 
 ### 2.1 API Layer — `src/api/`
 
@@ -31,6 +31,7 @@ The API layer must not implement independent task-planning or robot-execution lo
 
 Responsibilities:
 
+- Natural-language task planning through the AI interpreter.
 - Task repository management.
 - Application lifecycle coordination.
 - Access to shared application state.
@@ -56,8 +57,7 @@ The API must reuse these components rather than recreate their functionality.
 `src/ai/` retains natural-language interpretation and LLM communication.
 
 `src/simulation/` retains simulated robot execution.
-
-API startup must not require a functioning Ollama server. LLM operations should be initialized only when explicitly required.
+API startup does not require a reachable Ollama server. The LLM client is configured during runtime construction; network communication occurs when a task instruction is interpreted.
 
 ## 3. Application State and Repository
 
@@ -93,6 +93,8 @@ when none is supplied, and exposes the shared instance through
 `app.state.runtime`. API route handlers access that shared runtime rather than
 constructing their own core services.
 
+Task execution is serialized by a lock owned by the application runtime. This protects concurrent execution requests handled by the same runtime in a single process. It does not provide cross-process or multi-worker coordination; a future multi-worker deployment will require shared execution coordination.
+
 The capability registry supplied to the orchestrator must be the same registry
 exposed through the application layer. Capability registration is explicit;
 the initial implementation does not provide a dynamic registration API or
@@ -109,40 +111,34 @@ This allows:
 
 Importing the API application must not execute robot actions or initiate LLM requests.
 
-## 5. Initial Safety Boundary
+## 5. Current Safety Boundary
 
-The first API release is read-only.
+The v0.3 API supports task planning and controlled simulator execution. Physical robot execution is not enabled.
 
-It may expose:
-
-- System health.
-- Application information.
+The API exposes:
+- System health and application information.
 - Registered capabilities.
-- Task plans and action statuses.
+- Task creation from natural-language instructions.
+- Task inspection and simulator execution.
 
-Robot inventory, safety-event history, reconciliation history, and recovery
-recommendations are deferred. The current application has no authoritative
-robot inventory or application-level event and recommendation stores. These
-resources will be introduced when their underlying models and lifecycle are
-implemented.
+Robot inventory, safety-event history, reconciliation history, and recovery recommendations remain deferred because their authoritative application-level models and lifecycle are not yet implemented.
 
-It must not expose endpoints that:
+Execution is restricted to stored, previously validated task plans and the supported RobotSimulator implementation. Arbitrary client-supplied action plans and custom physical executors are not accepted.
 
-- Execute robot actions.
-- Modify execution statuses directly.
+The API must not expose endpoints that:
+- Modify execution statuses outside the task lifecycle or orchestrator.
 - Automatically retry interrupted actions.
 - Approve recovery recommendations.
 - Bypass task validation.
 - Directly control physical devices.
 
-These operations require a separate security, authorization, and safety design before implementation.
+Physical-device control, automatic retry, and recovery approval require separate safety and authorization designs.
 
 ## 6. Execution-State Integrity
 
 The API must preserve the existing execution lifecycle.
 
 In particular:
-
 - Invalid plans must remain rejected before execution.
 - Interrupted actions must not be treated as ordinary failures.
 - Reconciliation must not silently change execution status.

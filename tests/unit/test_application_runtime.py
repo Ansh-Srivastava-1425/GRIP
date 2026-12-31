@@ -1,12 +1,13 @@
 from unittest.mock import Mock
 
+import pytest
+
 from src.ai.llm_client import LLMClient
 from src.ai.llm_task_interpreter import LLMTaskInterpreter
 from src.application.runtime import (
     ApplicationSettings,
     create_application_runtime,
 )
-from src.application.task_service import TaskService
 from src.core.action_schema_registry import ActionSchemaRegistry
 from src.core.task_planner import TaskPlanningEngine
 
@@ -41,12 +42,20 @@ def test_runtime_shares_repository_with_task_service():
     assert runtime.task_service.repository is runtime.task_repository
 
 
-def test_runtime_uses_default_application_settings():
+def test_runtime_uses_default_application_settings(monkeypatch):
+    for variable in (
+        "GRIP_ENVIRONMENT",
+        "GRIP_OLLAMA_BASE_URL",
+        "GRIP_OLLAMA_MODEL",
+        "GRIP_OLLAMA_TIMEOUT",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+
     runtime = create_application_runtime()
 
     assert runtime.settings == ApplicationSettings()
     assert runtime.settings.name == "GRIP"
-    assert runtime.settings.version == "0.2.0"
+    assert runtime.settings.version == "0.3.0"
     assert runtime.settings.environment == "development"
 
 
@@ -87,6 +96,60 @@ def test_runtime_passes_custom_ollama_configuration():
     assert client.base_url == "http://127.0.0.1:11434"
     assert client.model == "qwen2.5:14b"
     assert client.timeout == 120
+
+
+def test_runtime_loads_ollama_configuration_from_environment(monkeypatch):
+    monkeypatch.setenv("GRIP_ENVIRONMENT", "testing")
+    monkeypatch.setenv(
+        "GRIP_OLLAMA_BASE_URL",
+        "http://127.0.0.1:11434",
+    )
+    monkeypatch.setenv("GRIP_OLLAMA_MODEL", "qwen2.5:14b")
+    monkeypatch.setenv("GRIP_OLLAMA_TIMEOUT", "120")
+
+    runtime = create_application_runtime()
+
+    client = runtime.task_service.interpreter.llm_client
+
+    assert runtime.settings.environment == "testing"
+    assert client.base_url == "http://127.0.0.1:11434"
+    assert client.model == "qwen2.5:14b"
+    assert client.timeout == 120
+
+
+def test_explicit_settings_take_priority_over_environment(monkeypatch):
+    monkeypatch.setenv("GRIP_ENVIRONMENT", "production")
+    monkeypatch.setenv(
+        "GRIP_OLLAMA_BASE_URL",
+        "http://remote-host:11434",
+    )
+
+    settings = ApplicationSettings(
+        environment="testing",
+        ollama_base_url="http://127.0.0.1:11434",
+    )
+
+    runtime = create_application_runtime(settings)
+
+    assert runtime.settings is settings
+    assert (
+        runtime.task_service.interpreter.llm_client.base_url
+        == "http://127.0.0.1:11434"
+    )
+
+
+@pytest.mark.parametrize("timeout", ["0", "-1", "invalid"])
+def test_runtime_rejects_invalid_environment_timeout(
+    monkeypatch,
+    timeout,
+):
+    monkeypatch.setenv("GRIP_OLLAMA_TIMEOUT", timeout)
+
+    with pytest.raises(
+        ValueError,
+        match="GRIP_OLLAMA_TIMEOUT must be a positive integer",
+    ):
+        create_application_runtime()
 
 
 def test_runtime_starts_with_an_empty_task_repository():

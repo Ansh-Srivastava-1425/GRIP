@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass, field
 from threading import Lock
 
@@ -16,11 +17,45 @@ class ApplicationSettings:
     """Configuration shared by the GRIP application."""
 
     name: str = "GRIP"
-    version: str = "0.2.0"
+    version: str = "0.3.0"
     environment: str = "development"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b"
     ollama_timeout: int = 60
+
+    @classmethod
+    def from_environment(cls) -> "ApplicationSettings":
+        """Build application settings from environment variables."""
+
+        timeout_value = os.environ.get("GRIP_OLLAMA_TIMEOUT", "60")
+
+        try:
+            timeout = int(timeout_value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "GRIP_OLLAMA_TIMEOUT must be a positive integer."
+            ) from exc
+
+        if timeout <= 0:
+            raise ValueError(
+                "GRIP_OLLAMA_TIMEOUT must be a positive integer."
+            )
+
+        return cls(
+            environment=os.environ.get(
+                "GRIP_ENVIRONMENT",
+                "development",
+            ),
+            ollama_base_url=os.environ.get(
+                "GRIP_OLLAMA_BASE_URL",
+                "http://localhost:11434",
+            ),
+            ollama_model=os.environ.get(
+                "GRIP_OLLAMA_MODEL",
+                "qwen2.5:7b",
+            ),
+            ollama_timeout=timeout,
+        )
 
 
 @dataclass
@@ -43,7 +78,12 @@ def create_application_runtime(
 ) -> ApplicationRuntime:
     """Construct application dependencies without starting execution."""
 
-    application_settings = settings or ApplicationSettings()
+    application_settings = (
+        settings
+        if settings is not None
+        else ApplicationSettings.from_environment()
+    )
+
     capability_registry = CapabilityRegistry()
     action_schema_registry = ActionSchemaRegistry()
     task_repository = TaskRepository()

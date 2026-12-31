@@ -27,23 +27,20 @@ The initial development environment is a simulated smart home, with the architec
 
 **Development branch:** `dev`
 
-**Current milestone:** GRIP v0.2 — Backend Integration and Operations Dashboard.
+**Current milestone:** GRIP v0.3.0 — AI Task Planning and Simulator Execution.
 
 The current implementation includes:
 
-- Structured task and dependency graph models.
-- Rule-based task interpretation.
-- Task planning and orchestration foundations.
-- Execution-state management.
-- Interrupted-execution handling.
-- Robot-state reconciliation interfaces.
+- Natural-language task interpretation through an Ollama-backed LLM.
+- Structured task and dependency graph generation.
+- Capability and action-schema validation.
+- Task planning, orchestration and execution-state management.
+- Interrupted-execution handling and state reconciliation foundations.
 - Conservative recovery policies.
-- A FastAPI backend with versioned, read-only endpoints.
-- A React-based operations dashboard connected to the backend.
+- A FastAPI backend with task creation, inspection and simulator execution endpoints.
+- A React dashboard with connected Task Planner and Execution Monitor features.
 
-The initial API exposes application health, system information, registered capabilities, and task information.
-
-**Important:** GRIP does not currently provide verified physical robot connectivity, live robot telemetry, or dashboard-based robot control.
+Task creation and task execution are separate operations. Execution is restricted to the supported simulator; physical robot control is not enabled.
 
 ## Architecture Overview
 
@@ -51,14 +48,14 @@ GRIP follows a modular architecture:
 
 | Layer | Responsibility |
 |---|---|
+| AI | LLM client and natural-language task interpretation |
 | Core | Task models, planning, validation, orchestration and recovery |
-| Application | Runtime management and task repository |
+| Application | Runtime management, task service and repository |
 | API | HTTP endpoints, request handling and response serialization |
-| Dashboard | Operations interface and application-state visibility |
-| AI | Natural-language and future LLM integrations |
-| Robotics and Simulation | Future robot adapters and simulated execution |
+| Simulation | Simulated robot action execution |
+| Dashboard | Task planning, execution monitoring and application-state visibility |
 
-The backend API is currently read-only. Robot execution and safety-sensitive operations are not exposed through dashboard endpoints.
+The platform does not currently provide verified physical robot connectivity or live robot telemetry.
 
 ## Technology Stack
 
@@ -77,13 +74,16 @@ The backend API is currently read-only. Robot execution and safety-sensitive ope
 - React Testing Library
 - ESLint
 
-### Planned Robotics and AI Technologies
+### AI Integration
+- Ollama
+- LLM-based natural-language task interpretation
+
+### Planned Robotics and Device Integrations
 - C++
 - ROS 2
 - Gazebo
 - OpenCV
-- Machine learning and AI models
-- Large Language Models
+- Advanced perception and machine learning
 - Navigation and motion planning
 - MQTT and smart-device integrations
 
@@ -91,7 +91,6 @@ The backend API is currently read-only. Robot execution and safety-sensitive ope
 
 ```text
 GRIP/
-├── config/                  # Application configuration
 ├── dashboard/               # React operations dashboard
 │   └── src/
 │       ├── app/
@@ -104,8 +103,6 @@ GRIP/
 ├── docs/
 │   ├── architecture/        # Architecture and API documentation
 │   └── decisions/           # Architecture decisions
-├── examples/                # Project examples
-├── scripts/                 # Development scripts
 ├── src/
 │   ├── ai/
 │   ├── api/                 # FastAPI application and schemas
@@ -140,7 +137,27 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-### 3. Start the backend API
+### 3. Configure Ollama
+
+Install Ollama, start its service, and download the model:
+
+```bash
+ollama pull qwen2.5:7b
+```
+
+GRIP reads `GRIP_ENVIRONMENT`, `GRIP_OLLAMA_BASE_URL`, `GRIP_OLLAMA_MODEL`, and `GRIP_OLLAMA_TIMEOUT` from the process environment. GRIP does not automatically load `.env` files.
+
+Load the example configuration from the repository root before starting the backend:
+
+```bash
+set -a
+source .env.example
+set +a
+```
+
+You can copy `.env.example` to `.env`, edit the values, and source `.env` instead.
+
+### 4. Start the backend API
 
 ```bash
 .venv/bin/python -m uvicorn src.api.app:create_app \
@@ -155,7 +172,7 @@ The backend will be available at:
 
 API documentation is available through FastAPI's generated OpenAPI interface when the application is running.
 
-### 4. Start the dashboard
+### 5. Start the dashboard
 
 Open another terminal:
 
@@ -230,9 +247,7 @@ Future development may include:
 - Persistent task storage.
 - Authentication and authorization.
 - Robot adapters and verified physical connectivity.
-- Robotics simulation integration.
 - Perception and world modelling.
-- AI-assisted task interpretation and planning.
 - Event streaming and live operational monitoring.
 - Multi-robot coordination.
 
