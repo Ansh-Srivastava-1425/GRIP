@@ -6,6 +6,7 @@ import {
   Command,
   Network,
   Activity,
+  Bot,
   ShieldCheck,
 } from 'lucide-react'
 
@@ -14,6 +15,7 @@ const navigation = [
   { label: 'Command Center', icon: Command },
   { label: 'Task Planner', icon: Network },
   { label: 'Execution Monitor', icon: Activity },
+  { label: 'Robot Fleet', icon: Bot },
   { label: 'Safety & Recovery', icon: ShieldCheck },
 ]
 

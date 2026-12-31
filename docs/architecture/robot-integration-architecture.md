@@ -1,7 +1,7 @@
 # GRIP — Robot Integration Architecture
 
 **Status:** In progress — GRIP v0.4.0 foundation
-**Scope:** Robot abstraction, registration, simulator adapter and standalone multi-robot simulation
+**Scope:** Robot abstraction, registration, lifecycle management, per-robot capability discovery, simulator adapter, standalone multi-robot simulation, and read-only robot inventory API/dashboard visibility
 
 ## 1. Purpose
 
@@ -180,8 +180,9 @@ Current limitations:
 - `TaskAction` does not contain a `robot_id` field.
 - The planner does not assign actions to registered robots.
 - The orchestrator does not dispatch through `RobotRegistry`; the standalone multi-robot simulator is separate.
-- The API does not expose robot registration or lifecycle endpoints.
-- The dashboard does not display registered robot inventory or per-robot capabilities.
+- The API exposes a read-only `GET /api/v1/robots` inventory endpoint. It does not expose robot registration or lifecycle mutation endpoints.
+- The dashboard provides a Robot Fleet page showing registered robot metadata, software-managed status and declared capabilities.
+- The dashboard does not provide robot registration, lifecycle mutation or execution controls.
 - No ROS 2, network or physical hardware adapter is implemented.
 
 The existing API execution safety boundary remains unchanged: task execution is restricted to the supported `RobotSimulator` implementation.
@@ -204,7 +205,6 @@ Full regression checks:
 The broader v0.4 direction includes:
 
 - Robot-aware task assignment and integration with the existing task-orchestration path.
-- Dashboard visibility into registered robots, status and capabilities.
 - Future ROS 2 or hardware adapter boundaries, without enabling physical execution by default.
 
 Future implementations must distinguish configured identity, simulated execution, verified physical connectivity and actual physical telemetry.

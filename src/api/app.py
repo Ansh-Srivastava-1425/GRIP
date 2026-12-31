@@ -12,6 +12,8 @@ from src.api.schemas import (
     CapabilityListResponse,
     CapabilityResponse,
     HealthResponse,
+    RobotListResponse,
+    RobotResponse,
     SystemInfoResponse,
     TaskActionResponse,
     TaskDependencyResponse,
@@ -205,6 +207,30 @@ def create_app(
             items=items,
             total=len(items),
         )
+
+    @app.get(
+        "/api/v1/robots",
+        response_model=RobotListResponse,
+        tags=["Robots"],
+    )
+    def list_robots() -> RobotListResponse:
+        """Return read-only snapshots of robots registered with GRIP."""
+
+        registered = app.state.runtime.robot_registry.list_robots()
+        items = [
+            RobotResponse(
+                robot_id=robot.descriptor.robot_id,
+                name=robot.descriptor.name,
+                manufacturer=robot.descriptor.manufacturer,
+                model=robot.descriptor.model,
+                description=robot.descriptor.description,
+                status=robot.status,
+                capabilities=tuple(sorted(robot.capabilities)),
+            )
+            for robot in registered
+        ]
+
+        return RobotListResponse(items=items, total=len(items))
 
     @app.get(
         "/api/v1/tasks",

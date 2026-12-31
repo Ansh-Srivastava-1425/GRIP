@@ -1331,3 +1331,59 @@
     align-self: flex-start;
   }
 }
+
+/* Robot Fleet */
+.robot-description {
+  margin-top: 12px;
+  color: var(--color-text-muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.robot-capabilities {
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.robot-capabilities > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 9px;
+  color: var(--color-text-muted);
+  font-size: 10px;
+}
+
+.robot-capabilities > p {
+  color: var(--color-text-muted);
+  font-size: 10px;
+}
+
+.status-registered,
+.status-offline,
+.status-disabled {
+  color: var(--color-text-secondary);
+  background: rgba(154, 171, 192, 0.1);
+}
+
+.status-available {
+  color: var(--color-success);
+  background: var(--color-success-soft);
+}
+
+.status-busy {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.status-error {
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.robot-fleet-notice {
+  margin-top: 16px;
+  font-size: 10px;
+  line-height: 1.6;
+}

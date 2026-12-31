@@ -13,6 +13,8 @@ from src.ai.llm_task_interpreter import (
 from src.api.app import create_app
 from src.api.schemas import (
     HealthResponse,
+    RobotListResponse,
+    RobotResponse,
     CapabilityListResponse,
     CapabilityResponse,
     TaskActionResponse,
@@ -32,6 +34,8 @@ from src.core.task_models import (
     TaskPlan,
     TaskStatus,
 )
+from src.robotics.models import RobotDescriptor, RobotStatus
+from src.integrations.simulator.adapter import SimulatorAdapter
 from src.simulation.robot_simulator import RobotSimulator
 
 
@@ -103,6 +107,69 @@ def test_capabilities_endpoint_returns_empty_collection():
 
     assert response.status_code == 200
     assert response.json() == {"items": [], "total": 0}
+
+
+def test_robots_endpoint_returns_empty_collection():
+    client = TestClient(create_app())
+
+    response = client.get("/api/v1/robots")
+
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "total": 0}
+
+
+def test_robots_endpoint_returns_sorted_safe_robot_snapshots():
+    runtime = create_application_runtime()
+    simulator = RobotSimulator()
+
+    runtime.robot_registry.register(
+        RobotDescriptor(
+            robot_id="robot-002",
+            name="Inspection Robot",
+            manufacturer="GRIP Labs",
+            model="Scout",
+            description="Indoor inspection simulator.",
+        ),
+        SimulatorAdapter("robot-002", simulator),
+        capabilities=["object_detection", "navigation"],
+    )
+    runtime.robot_registry.register(
+        RobotDescriptor("robot-001", "Mobile Robot"),
+        SimulatorAdapter("robot-001", simulator),
+        capabilities=["navigation"],
+    )
+    runtime.robot_registry.set_status("robot-002", RobotStatus.AVAILABLE)
+    runtime.robot_registry.set_status("robot-001", RobotStatus.OFFLINE)
+    client = TestClient(create_app(runtime=runtime))
+
+    response = client.get("/api/v1/robots")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {
+                "robot_id": "robot-001",
+                "name": "Mobile Robot",
+                "manufacturer": None,
+                "model": None,
+                "description": None,
+                "status": "offline",
+                "capabilities": ["navigation"],
+            },
+            {
+                "robot_id": "robot-002",
+                "name": "Inspection Robot",
+                "manufacturer": "GRIP Labs",
+                "model": "Scout",
+                "description": "Indoor inspection simulator.",
+                "status": "available",
+                "capabilities": ["navigation", "object_detection"],
+            },
+        ],
+        "total": 2,
+    }
+    assert "adapter" not in response.text
+    assert "reservation_token" not in response.text
 
 
 def test_task_list_endpoint_returns_empty_collection():
@@ -333,6 +400,7 @@ def test_openapi_documents_explicit_response_models_for_all_endpoints():
         "/api/v1/health": "HealthResponse",
         "/api/v1/system": "SystemInfoResponse",
         "/api/v1/capabilities": "CapabilityListResponse",
+        "/api/v1/robots": "RobotListResponse",
         "/api/v1/tasks": "TaskListResponse",
         "/api/v1/tasks/{task_id}": "TaskDetailResponse",
     }

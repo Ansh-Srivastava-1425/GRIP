@@ -10,6 +10,7 @@ vi.mock('./services/api.js', () => ({
     getHealth: vi.fn(),
     getSystemInfo: vi.fn(),
     getCapabilities: vi.fn(),
+    getRobots: vi.fn(),
     getTasks: vi.fn(),
     getTask: vi.fn(),
     executeTask: vi.fn(),
@@ -28,6 +29,10 @@ const mockDashboardData = {
     items: [{ name: 'move_to', targets: ['mobile_robot'] }],
     total: 1,
   },
+  robots: {
+    items: [],
+    total: 0,
+  },
   tasks: {
     items: [
       {
@@ -45,6 +50,7 @@ function mockSuccessfulApi() {
   gripApi.getHealth.mockResolvedValue(mockDashboardData.health)
   gripApi.getSystemInfo.mockResolvedValue(mockDashboardData.system)
   gripApi.getCapabilities.mockResolvedValue(mockDashboardData.capabilities)
+  gripApi.getRobots.mockResolvedValue(mockDashboardData.robots)
   gripApi.getTasks.mockResolvedValue(mockDashboardData.tasks)
 }
 
@@ -58,6 +64,7 @@ describe('GRIP dashboard', () => {
     gripApi.getHealth.mockReturnValue(new Promise(() => {}))
     gripApi.getSystemInfo.mockReturnValue(new Promise(() => {}))
     gripApi.getCapabilities.mockReturnValue(new Promise(() => {}))
+    gripApi.getRobots.mockReturnValue(new Promise(() => {}))
     gripApi.getTasks.mockReturnValue(new Promise(() => {}))
 
     render(<App />)
@@ -193,6 +200,7 @@ describe('GRIP dashboard', () => {
       expect(gripApi.getHealth).toHaveBeenCalledTimes(1)
       expect(gripApi.getSystemInfo).toHaveBeenCalledTimes(1)
       expect(gripApi.getCapabilities).toHaveBeenCalledTimes(1)
+      expect(gripApi.getRobots).toHaveBeenCalledTimes(1)
       expect(gripApi.getTasks).toHaveBeenCalledTimes(1)
     })
 
@@ -202,8 +210,76 @@ describe('GRIP dashboard', () => {
       expect(gripApi.getHealth).toHaveBeenCalledTimes(2)
       expect(gripApi.getSystemInfo).toHaveBeenCalledTimes(2)
       expect(gripApi.getCapabilities).toHaveBeenCalledTimes(2)
+      expect(gripApi.getRobots).toHaveBeenCalledTimes(2)
       expect(gripApi.getTasks).toHaveBeenCalledTimes(2)
     })
+  })
+
+  it('opens Robot Fleet and displays the empty registry state', async () => {
+    render(<App />)
+
+    await screen.findByText('API CONNECTED')
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Robot Fleet' }),
+    )
+
+    expect(
+      screen.getByRole('heading', { name: 'Robot Fleet' }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByText('No robots are currently registered with GRIP.'),
+    ).toBeInTheDocument()
+  })
+
+  it('opens Robot Fleet and displays registered robot details', async () => {
+    gripApi.getRobots.mockResolvedValue({
+      items: [
+        {
+          robot_id: 'robot-002',
+          name: 'Inspection Robot',
+          manufacturer: 'GRIP Labs',
+          model: 'Scout',
+          description: 'Indoor inspection simulator.',
+          status: 'available',
+          capabilities: ['navigation', 'object_detection'],
+        },
+      ],
+      total: 1,
+    })
+
+    render(<App />)
+    await screen.findByText('API CONNECTED')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Robot Fleet' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Inspection Robot' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('robot-002')).toBeInTheDocument()
+    expect(screen.getByText('GRIP Labs')).toBeInTheDocument()
+    expect(screen.getByText('Scout')).toBeInTheDocument()
+    expect(screen.getByText('Indoor inspection simulator.')).toBeInTheDocument()
+    expect(screen.getByText('available')).toBeInTheDocument()
+    expect(screen.getByText('navigation')).toBeInTheDocument()
+    expect(screen.getByText('object_detection')).toBeInTheDocument()
+  })
+
+  it('keeps the dashboard connected when robot inventory is unavailable', async () => {
+    gripApi.getRobots.mockRejectedValue(
+      new Error('Robot inventory service unavailable'),
+    )
+
+    render(<App />)
+    await screen.findByText('API CONNECTED')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Robot Fleet' }))
+
+    expect(
+      screen.getByText('Robot inventory is currently unavailable.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('API CONNECTED')).toBeInTheDocument()
   })
 
   it('navigates to the Command Center placeholder', () => {

@@ -46,6 +46,32 @@ describe('GRIP API client', () => {
     })
   })
 
+  it('retrieves the registered robot collection', async () => {
+    const robots = {
+      items: [
+        {
+          robot_id: 'robot-001',
+          name: 'Mobile Robot',
+          manufacturer: null,
+          model: null,
+          description: null,
+          status: 'available',
+          capabilities: ['navigation'],
+        },
+      ],
+      total: 1,
+    }
+
+    const fetchMock = vi.fn().mockResolvedValue(mockResponse(robots))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(gripApi.getRobots()).resolves.toEqual(robots)
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/robots', {
+      headers: { Accept: 'application/json' },
+    })
+  })
+
   it('retrieves capabilities and task collections', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(mockResponse({ items: [], total: 0 }))

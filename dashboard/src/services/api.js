@@ -63,6 +63,8 @@ export const gripApi = {
 
   getCapabilities: () => request('/capabilities'),
 
+  getRobots: () => request('/robots'),
+
   getTasks: () => request('/tasks'),
 
   getTask: (taskId) => {

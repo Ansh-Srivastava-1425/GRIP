@@ -7,6 +7,7 @@ import Sidebar from './components/layout/Sidebar.jsx'
 import OverviewPage from './features/overview/OverviewPage.jsx'
 import TaskPlannerPage from './features/task-planner/TaskPlannerPage.jsx'
 import ExecutionMonitorPage from './features/execution-monitor/ExecutionMonitorPage.jsx'
+import RobotFleetPage from './features/robot-fleet/RobotFleetPage.jsx'
 import './App.css'
 
 function ComingSoonPage({ page }) {
@@ -35,6 +36,7 @@ function App() {
     system: null,
     capabilities: null,
     tasks: null,
+    robots: null,
     resourceErrors: [],
     error: null,
   })
@@ -55,13 +57,14 @@ function App() {
         gripApi.getSystemInfo(),
         gripApi.getCapabilities(),
         gripApi.getTasks(),
+        gripApi.getRobots(),
       ])
 
       if (cancelled) {
         return
       }
 
-      const [health, system, capabilities, tasks] = results
+      const [health, system, capabilities, tasks, robots] = results
 
       const apiConnected =
         health.status === 'fulfilled' &&
@@ -79,6 +82,10 @@ function App() {
         {
           name: 'Tasks',
           result: tasks,
+        },
+        {
+          name: 'Robot inventory',
+          result: robots,
         },
       ]
         .filter(({ result }) => result.status === 'rejected')
@@ -100,6 +107,11 @@ function App() {
         tasks:
           tasks.status === 'fulfilled'
             ? tasks.value
+            : null,
+
+        robots:
+          robots.status === 'fulfilled'
+            ? robots.value
             : null,
 
         resourceErrors,
@@ -174,6 +186,8 @@ function App() {
             <TaskPlannerPage onTaskCreated={refreshDashboard} />
           ) : activePage === 'Execution Monitor' ? (
             <ExecutionMonitorPage />
+          ) : activePage === 'Robot Fleet' ? (
+            <RobotFleetPage data={dashboardData} />
           ) : (
             <ComingSoonPage page={activePage} />
           )}

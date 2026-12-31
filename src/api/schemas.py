@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.core.task_models import TaskStatus
+from src.robotics.models import RobotStatus
 
 
 class APIResponseModel(BaseModel):
@@ -46,6 +47,21 @@ class CapabilityResponse(APIResponseModel):
 
 class CapabilityListResponse(APIResponseModel):
     items: tuple[CapabilityResponse, ...]
+    total: int
+
+
+class RobotResponse(APIResponseModel):
+    robot_id: str
+    name: str
+    manufacturer: str | None
+    model: str | None
+    description: str | None
+    status: RobotStatus
+    capabilities: tuple[str, ...]
+
+
+class RobotListResponse(APIResponseModel):
+    items: tuple[RobotResponse, ...]
     total: int
 
 
