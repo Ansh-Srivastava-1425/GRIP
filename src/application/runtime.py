@@ -10,6 +10,7 @@ from src.core.capability_registry import CapabilityRegistry
 from src.core.action_schema_registry import ActionSchemaRegistry
 from src.core.task_orchestrator import TaskOrchestrator
 from src.core.task_planner import TaskPlanningEngine
+from src.robotics.registry import RobotRegistry
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,7 @@ class ApplicationRuntime:
     task_planner: TaskPlanningEngine
     task_service: TaskService
     orchestrator: TaskOrchestrator
+    robot_registry: RobotRegistry
     execution_lock: Lock = field(default_factory=Lock)
 
 
@@ -87,6 +89,7 @@ def create_application_runtime(
     capability_registry = CapabilityRegistry()
     action_schema_registry = ActionSchemaRegistry()
     task_repository = TaskRepository()
+    robot_registry = RobotRegistry()
 
     task_planner = TaskPlanningEngine(
         capability_registry=capability_registry,
@@ -122,4 +125,5 @@ def create_application_runtime(
         task_planner=task_planner,
         task_service=task_service,
         orchestrator=orchestrator,
+        robot_registry=robot_registry,
     )

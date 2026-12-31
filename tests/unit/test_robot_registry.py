@@ -1,0 +1,283 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
+
+from src.robotics.interfaces import RobotAdapter
+from src.robotics.models import RobotDescriptor, RobotStatus
+from src.robotics.registry import (
+    DuplicateRobotError,
+    RobotNotFoundError,
+    RobotRegistry,
+)
+from src.simulation.robot_simulator import SimulationResult
+
+
+class FakeAdapter:
+    def __init__(self, robot_id):
+        self._robot_id = robot_id
+
+    @property
+    def robot_id(self):
+        return self._robot_id
+
+    def execute(self, action):
+        return SimulationResult(True, "Simulated.")
+
+
+@pytest.fixture
+def descriptor():
+    return RobotDescriptor(
+        robot_id="robot-001",
+        name="Test Robot",
+        manufacturer="GRIP",
+        model="Simulator",
+    )
+
+
+@pytest.fixture
+def adapter():
+    return FakeAdapter("robot-001")
+
+
+def test_robot_descriptor_normalizes_required_fields():
+    robot = RobotDescriptor(" robot-001 ", " Test Robot ")
+
+    assert robot.robot_id == "robot-001"
+    assert robot.name == "Test Robot"
+
+
+@pytest.mark.parametrize(
+    "robot_id,name",
+    [("", "Robot"), ("robot-001", ""), (" ", "Robot"), ("robot-001", " ")],
+)
+def test_robot_descriptor_rejects_empty_required_fields(robot_id, name):
+    with pytest.raises(ValueError):
+        RobotDescriptor(robot_id, name)
+
+
+def test_robot_descriptor_normalizes_optional_fields():
+    robot = RobotDescriptor(
+        "robot-001",
+        "Test Robot",
+        manufacturer=" GRIP ",
+        model=" Simulator ",
+        description=" Test description ",
+    )
+
+    assert robot.manufacturer == "GRIP"
+    assert robot.model == "Simulator"
+    assert robot.description == "Test description"
+
+
+@pytest.mark.parametrize(
+    "field_value",
+    ["", " ", 123, False],
+)
+def test_robot_descriptor_rejects_invalid_optional_fields(field_value):
+    with pytest.raises(ValueError):
+        RobotDescriptor("robot-001", "Test Robot", manufacturer=field_value)
+
+
+def test_robot_descriptor_is_immutable(descriptor):
+    with pytest.raises(AttributeError):
+        descriptor.name = "Changed"
+
+
+def test_adapter_obeys_protocol(adapter):
+    assert isinstance(adapter, RobotAdapter)
+
+
+def test_registry_registers_robot(descriptor, adapter):
+    registry = RobotRegistry()
+
+    registration = registry.register(
+        descriptor,
+        adapter,
+        capabilities=["navigation", "object_detection"],
+    )
+
+    assert registration.descriptor is descriptor
+    assert registration.status == RobotStatus.REGISTERED
+    assert registration.capabilities == frozenset(
+        {"navigation", "object_detection"}
+    )
+
+
+def test_registry_rejects_duplicate_robot_id(descriptor, adapter):
+    registry = RobotRegistry()
+    registry.register(descriptor, adapter)
+
+    with pytest.raises(DuplicateRobotError):
+        registry.register(descriptor, adapter)
+
+
+def test_registry_allows_only_one_concurrent_registration(descriptor):
+    registry = RobotRegistry()
+    barrier = Barrier(8)
+
+    def register_robot():
+        barrier.wait()
+        try:
+            registry.register(descriptor, FakeAdapter("robot-001"))
+            return "registered"
+        except DuplicateRobotError:
+            return "duplicate"
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(executor.map(lambda _: register_robot(), range(8)))
+
+    assert results.count("registered") == 1
+    assert results.count("duplicate") == 7
+    assert len(registry.list_robots()) == 1
+
+
+def test_registry_rejects_adapter_identity_mismatch(descriptor):
+    registry = RobotRegistry()
+
+    with pytest.raises(ValueError, match="must match"):
+        registry.register(descriptor, FakeAdapter("robot-999"))
+
+
+def test_registry_rejects_invalid_adapter(descriptor):
+    registry = RobotRegistry()
+
+    with pytest.raises(TypeError, match="RobotAdapter"):
+        registry.register(descriptor, object())
+
+
+@pytest.mark.parametrize("robot_id", ["", " ", None, 123, [], {}])
+def test_registry_rejects_invalid_adapter_identity(descriptor, robot_id):
+    registry = RobotRegistry()
+
+    with pytest.raises(ValueError, match="Adapter robot_id"):
+        registry.register(descriptor, FakeAdapter(robot_id))
+
+
+@pytest.mark.parametrize("robot_id", [None, 123, [], {}, " "])
+def test_registry_handles_invalid_lookup_ids(robot_id):
+    registry = RobotRegistry()
+
+    with pytest.raises(RobotNotFoundError):
+        registry.get(robot_id)
+
+    with pytest.raises(RobotNotFoundError):
+        registry.get_adapter(robot_id)
+
+    with pytest.raises(RobotNotFoundError):
+        registry.set_status(robot_id, RobotStatus.AVAILABLE)
+
+    assert registry.supports(robot_id, "navigation") is False
+
+
+def test_registry_rejects_invalid_capabilities(descriptor, adapter):
+    registry = RobotRegistry()
+
+    with pytest.raises(ValueError):
+        registry.register(descriptor, adapter, ["navigation", " "])
+
+    with pytest.raises(ValueError):
+        registry.register(descriptor, adapter, "navigation")
+
+
+def test_registry_accepts_capability_generator(descriptor, adapter):
+    registry = RobotRegistry()
+    capabilities = (item for item in [" navigation ", "navigation", "mapping"])
+
+    registration = registry.register(descriptor, adapter, capabilities)
+
+    assert registration.capabilities == frozenset({"navigation", "mapping"})
+
+
+@pytest.mark.parametrize(
+    "capabilities",
+    [["navigation", 123], ["navigation", None], [False]],
+)
+def test_registry_rejects_non_string_capabilities(
+    descriptor,
+    adapter,
+    capabilities,
+):
+    registry = RobotRegistry()
+
+    with pytest.raises(ValueError, match="non-empty string"):
+        registry.register(descriptor, adapter, capabilities)
+
+
+def test_registry_rejects_non_iterable_capabilities(descriptor, adapter):
+    registry = RobotRegistry()
+
+    with pytest.raises(ValueError, match="iterable"):
+        registry.register(descriptor, adapter, None)
+
+def test_registry_retrieves_adapter(descriptor, adapter):
+    registry = RobotRegistry()
+    registry.register(descriptor, adapter)
+
+    assert registry.get_adapter("robot-001") is adapter
+
+
+def test_registry_raises_for_unknown_robot():
+    registry = RobotRegistry()
+
+    with pytest.raises(RobotNotFoundError):
+        registry.get("unknown")
+
+
+def test_registry_lists_robots_in_stable_order():
+    registry = RobotRegistry()
+
+    registry.register(
+        RobotDescriptor("robot-b", "Robot B"),
+        FakeAdapter("robot-b"),
+    )
+    registry.register(
+        RobotDescriptor("robot-a", "Robot A"),
+        FakeAdapter("robot-a"),
+    )
+
+    assert [
+        item.descriptor.robot_id for item in registry.list_robots()
+    ] == ["robot-a", "robot-b"]
+
+
+def test_registry_updates_robot_status(descriptor, adapter):
+    registry = RobotRegistry()
+    registry.register(descriptor, adapter)
+
+    updated = registry.set_status("robot-001", RobotStatus.AVAILABLE)
+
+    assert updated.status == RobotStatus.AVAILABLE
+    assert registry.get("robot-001").status == RobotStatus.AVAILABLE
+
+
+def test_registry_rejects_invalid_status(descriptor, adapter):
+    registry = RobotRegistry()
+    registry.register(descriptor, adapter)
+
+    with pytest.raises(ValueError):
+        registry.set_status("robot-001", "available")
+
+
+def test_registry_tracks_capabilities_per_robot(descriptor, adapter):
+    registry = RobotRegistry()
+    registry.register(descriptor, adapter, ["navigation"])
+
+    assert registry.supports("robot-001", "navigation")
+    assert not registry.supports("robot-001", "manipulation")
+    assert not registry.supports("unknown", "navigation")
+
+
+def test_registry_snapshots_are_immutable(descriptor, adapter):
+    registry = RobotRegistry()
+    registration = registry.register(
+        descriptor,
+        adapter,
+        ["navigation"],
+    )
+
+    with pytest.raises(AttributeError):
+        registration.status = RobotStatus.ERROR
+
+    with pytest.raises(AttributeError):
+        registration.capabilities.add("manipulation")

@@ -10,6 +10,7 @@ from src.application.runtime import (
 )
 from src.core.action_schema_registry import ActionSchemaRegistry
 from src.core.task_planner import TaskPlanningEngine
+from src.robotics.registry import RobotRegistry
 
 
 def test_runtime_constructs_all_shared_dependencies():
@@ -22,6 +23,20 @@ def test_runtime_constructs_all_shared_dependencies():
     assert runtime.task_service is not None
     assert runtime.orchestrator is not None
 
+
+
+def test_runtime_constructs_an_empty_robot_registry():
+    runtime = create_application_runtime()
+
+    assert isinstance(runtime.robot_registry, RobotRegistry)
+    assert runtime.robot_registry.list_robots() == ()
+
+
+def test_runtime_instances_have_independent_robot_registries():
+    first_runtime = create_application_runtime()
+    second_runtime = create_application_runtime()
+
+    assert first_runtime.robot_registry is not second_runtime.robot_registry
 
 def test_runtime_shares_capability_registry_with_planner():
     runtime = create_application_runtime()

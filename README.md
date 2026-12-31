@@ -27,9 +27,11 @@ The initial development environment is a simulated smart home, with the architec
 
 **Development branch:** `dev`
 
-**Current milestone:** GRIP v0.3.0 — AI Task Planning and Simulator Execution.
+**Latest completed release:** GRIP v0.3.0 — AI Task Planning and Simulator Execution.
 
-The current implementation includes:
+**Current development milestone:** GRIP v0.4.0 — Robot Integration Foundation (in progress).
+
+The completed v0.3.0 implementation includes:
 
 - Natural-language task interpretation through an Ollama-backed LLM.
 - Structured task and dependency graph generation.
@@ -40,7 +42,9 @@ The current implementation includes:
 - A FastAPI backend with task creation, inspection and simulator execution endpoints.
 - A React dashboard with connected Task Planner and Execution Monitor features.
 
-Task creation and task execution are separate operations. Execution is restricted to the supported simulator; physical robot control is not enabled.
+The v0.4.0 foundation currently adds robot descriptors and status models, a thread-safe robot registry, a common robot-adapter contract, and a simulator adapter. These components are not yet connected to task dispatch or exposed through the API/dashboard. Multi-robot execution and physical robot control are not enabled.
+
+Task creation and task execution remain separate operations. Existing API execution remains restricted to the supported simulator.
 
 ## Architecture Overview
 
@@ -53,6 +57,8 @@ GRIP follows a modular architecture:
 | Application | Runtime management, task service and repository |
 | API | HTTP endpoints, request handling and response serialization |
 | Simulation | Simulated robot action execution |
+| Robotics | Robot identity, adapter contracts and registry foundation |
+| Integrations | Adapter implementations, currently limited to the simulator |
 | Dashboard | Task planning, execution monitoring and application-state visibility |
 
 The platform does not currently provide verified physical robot connectivity or live robot telemetry.
