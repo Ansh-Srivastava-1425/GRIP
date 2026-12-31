@@ -3,8 +3,11 @@ from src.robotics.models import RobotDescriptor, RobotRegistration, RobotStatus
 from src.robotics.registry import (
     DuplicateRobotError,
     InvalidRobotStatusTransitionError,
+    RobotCapabilityError,
+    RobotExecutionClaim,
     RobotNotFoundError,
     RobotRegistry,
+    RobotUnavailableError,
 )
 
 __all__ = [
@@ -15,6 +18,9 @@ __all__ = [
     "RobotStatus",
     "DuplicateRobotError",
     "InvalidRobotStatusTransitionError",
+    "RobotCapabilityError",
+    "RobotExecutionClaim",
     "RobotNotFoundError",
     "RobotRegistry",
+    "RobotUnavailableError",
 ]

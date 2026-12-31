@@ -42,7 +42,7 @@ The completed v0.3.0 implementation includes:
 - A FastAPI backend with task creation, inspection and simulator execution endpoints.
 - A React dashboard with connected Task Planner and Execution Monitor features.
 
-The v0.4.0 foundation currently adds robot descriptors and status models, a thread-safe robot registry, a common robot-adapter contract, and a simulator adapter. These components are not yet connected to task dispatch or exposed through the API/dashboard. Multi-robot execution and physical robot control are not enabled.
+The v0.4.0 foundation adds robot descriptors and lifecycle models, a thread-safe robot registry, per-robot capability discovery, a common robot-adapter contract, and a simulator adapter. A standalone multi-robot simulator now dispatches explicitly selected actions through registered simulator adapters, with per-robot reservation protection and concurrent execution across different simulated robots. This dispatcher is not yet connected to the existing task-orchestration API or exposed through the dashboard. Physical robot control, ROS 2 integration and autonomous fleet coordination are not enabled.
 
 Task creation and task execution remain separate operations. Existing API execution remains restricted to the supported simulator.
 

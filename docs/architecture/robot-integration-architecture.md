@@ -1,7 +1,7 @@
 # GRIP — Robot Integration Architecture
 
 **Status:** In progress — GRIP v0.4.0 foundation
-**Scope:** Robot abstraction, registration and simulator adapter
+**Scope:** Robot abstraction, registration, simulator adapter and standalone multi-robot simulation
 
 ## 1. Purpose
 
@@ -82,6 +82,23 @@ Available operations:
 - `supports`
 - `find_by_capability`
 - `list_capabilities`
+- `claim_for_execution`
+- `finish_execution`
+
+`claim_for_execution` atomically reserves an available robot that declares
+the requested capability. It returns a `RobotExecutionClaim` containing the
+adapter and a unique reservation token. The robot enters `BUSY`.
+
+`finish_execution` requires the matching reservation token. A token is
+invalidated when an external lifecycle transition moves a robot out of
+`BUSY`, and a stale dispatch cannot finish a later reservation. Successful
+execution returns the robot to `AVAILABLE`; an adapter exception marks it
+`ERROR`. A simulator result that reports an unsuccessful action is still a
+completed execution and returns the robot to `AVAILABLE`.
+
+These reservation operations are protected by the registry lock. Only one
+execution can hold a robot reservation at a time, while separate robots can
+be reserved and executed concurrently.
 
 `find_by_capability` returns immutable registration snapshots in sorted
 robot-ID order. `list_capabilities` returns sorted, unique capability names
@@ -120,6 +137,25 @@ It validates robot IDs and action inputs, rejects simulator subclasses and other
 
 This is a software adapter around the existing simulator. It is not a physical robot driver and does not establish a network or hardware connection.
 
+### 5.1 Standalone Multi-Robot Simulation
+
+Implemented in `src/simulation/multi_robot_simulator.py`.
+
+`MultiRobotSimulator` accepts an explicit robot ID and a `TaskAction`, claims
+the selected robot through `RobotRegistry`, and executes through its registered
+adapter. It returns a `RobotDispatchResult` containing the robot ID, action ID,
+success flag and result message.
+
+The dispatcher does not assign robots automatically or coordinate task
+dependencies. Same-robot concurrent dispatches are rejected by the registry;
+different registered robots can execute concurrently. Reservation tokens
+prevent an earlier dispatch from releasing a newer reservation after an
+external lifecycle change. Such a lifecycle change invalidates the registry
+reservation but does not cancel an adapter call that is already running.
+
+This is a standalone simulation foundation. It does not change the existing
+v0.3 task-orchestration execution path or its API safety boundary.
+
 ## 6. Application Runtime
 
 `ApplicationRuntime` owns a `RobotRegistry`. Each runtime receives an independent, initially empty registry.
@@ -128,17 +164,22 @@ Runtime construction does not register a robot, connect an adapter, start a robo
 
 The existing global `CapabilityRegistry` remains the capability source used by the v0.3 task planner and orchestrator.
 
-Per-robot capabilities stored in `RobotRegistry` are currently registration metadata. They are not yet used for task assignment or execution validation.
+Per-robot capabilities stored in `RobotRegistry` are registration metadata.
+The standalone multi-robot dispatcher uses them to validate an explicitly
+selected robot before execution. They are not yet used by the v0.3 task
+planner or orchestrator for automatic robot assignment or execution.
 
 ## 7. Execution and Safety Boundaries
 
-The robot registry and simulator adapter are not yet connected to the task-orchestration execution path.
+The robot registry and simulator adapter are used by the standalone
+multi-robot dispatcher, but are not yet connected to the existing
+task-orchestration execution path.
 
 Current limitations:
 
 - `TaskAction` does not contain a `robot_id` field.
 - The planner does not assign actions to registered robots.
-- The orchestrator does not dispatch through `RobotRegistry`.
+- The orchestrator does not dispatch through `RobotRegistry`; the standalone multi-robot simulator is separate.
 - The API does not expose robot registration or lifecycle endpoints.
 - The dashboard does not display registered robot inventory or per-robot capabilities.
 - No ROS 2, network or physical hardware adapter is implemented.
@@ -162,7 +203,7 @@ Full regression checks:
 
 The broader v0.4 direction includes:
 
-- Multi-robot simulation and robot-aware task assignment and dispatch.
+- Robot-aware task assignment and integration with the existing task-orchestration path.
 - Dashboard visibility into registered robots, status and capabilities.
 - Future ROS 2 or hardware adapter boundaries, without enabling physical execution by default.
 

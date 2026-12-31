@@ -9,18 +9,20 @@ from src.robotics.models import (
     RobotStatus,
 )
 
-
 class DuplicateRobotError(ValueError):
     """Raised when a robot ID is already registered."""
-
 
 class RobotNotFoundError(KeyError):
     """Raised when a requested robot ID is not registered."""
 
-
 class InvalidRobotStatusTransitionError(ValueError):
     """Raised when a robot status transition is not permitted."""
 
+class RobotUnavailableError(RuntimeError):
+    """Raised when a robot cannot be reserved for execution."""
+
+class RobotCapabilityError(ValueError):
+    """Raised when a robot does not support a requested capability."""
 
 _ALLOWED_STATUS_TRANSITIONS = {
     RobotStatus.REGISTERED: frozenset({
@@ -54,6 +56,12 @@ _ALLOWED_STATUS_TRANSITIONS = {
     }),
 }
 
+@dataclass(frozen=True)
+class RobotExecutionClaim:
+    """Adapter and unique ownership token for one robot execution."""
+
+    adapter: RobotAdapter
+    token: int
 
 @dataclass(frozen=True)
 class _RegisteredRobot:
@@ -62,12 +70,13 @@ class _RegisteredRobot:
     status: RobotStatus
     capabilities: frozenset[str]
 
-
 class RobotRegistry:
     """Thread-safe registry of robot identities, adapters and capabilities."""
 
     def __init__(self) -> None:
         self._robots: dict[str, _RegisteredRobot] = {}
+        self._execution_tokens: dict[str, int] = {}
+        self._next_execution_token = 1
         self._lock = RLock()
 
     def register(
@@ -169,13 +178,10 @@ class RobotRegistry:
             if status == current.status:
                 return self._snapshot(robot_id)
 
-            allowed = _ALLOWED_STATUS_TRANSITIONS[current.status]
+            self._validate_transition(robot_id, current.status, status)
 
-            if status not in allowed:
-                raise InvalidRobotStatusTransitionError(
-                    f"Cannot transition robot '{robot_id}' "
-                    f"from '{current.status.value}' to '{status.value}'."
-                )
+            if current.status == RobotStatus.BUSY:
+                self._execution_tokens.pop(robot_id, None)
 
             self._robots[robot_id] = _RegisteredRobot(
                 descriptor=current.descriptor,
@@ -183,6 +189,104 @@ class RobotRegistry:
                 status=status,
                 capabilities=current.capabilities,
             )
+            return self._snapshot(robot_id)
+
+    def claim_for_execution(
+        self,
+        robot_id: str,
+        capability: str,
+    ) -> RobotExecutionClaim:
+        """Atomically reserve a robot and issue a unique ownership token."""
+
+        if not self._valid_robot_id(robot_id):
+            raise RobotNotFoundError(robot_id)
+
+        if not isinstance(capability, str) or not capability.strip():
+            raise ValueError("Capability must be a non-empty string.")
+
+        capability = capability.strip()
+
+        with self._lock:
+            current = self._robots.get(robot_id)
+            if current is None:
+                raise RobotNotFoundError(robot_id)
+
+            if capability not in current.capabilities:
+                raise RobotCapabilityError(
+                    f"Robot '{robot_id}' does not support '{capability}'."
+                )
+
+            if current.status != RobotStatus.AVAILABLE:
+                raise RobotUnavailableError(
+                    f"Robot '{robot_id}' is not available "
+                    f"(status: '{current.status.value}')."
+                )
+
+            token = self._next_execution_token
+            self._next_execution_token += 1
+            self._execution_tokens[robot_id] = token
+
+            self._robots[robot_id] = _RegisteredRobot(
+                descriptor=current.descriptor,
+                adapter=current.adapter,
+                status=RobotStatus.BUSY,
+                capabilities=current.capabilities,
+            )
+
+            return RobotExecutionClaim(
+                adapter=current.adapter,
+                token=token,
+            )
+
+    def finish_execution(
+        self,
+        robot_id: str,
+        reservation_token: int,
+        *,
+        failed: bool = False,
+    ) -> RobotRegistration:
+        """Finish only the reservation identified by its ownership token."""
+
+        if not self._valid_robot_id(robot_id):
+            raise RobotNotFoundError(robot_id)
+
+        if (
+            not isinstance(reservation_token, int)
+            or isinstance(reservation_token, bool)
+            or reservation_token < 1
+        ):
+            raise ValueError("Reservation token must be a positive integer.")
+
+        if not isinstance(failed, bool):
+            raise ValueError("Failed must be a Boolean.")
+
+        with self._lock:
+            current = self._robots.get(robot_id)
+            if current is None:
+                raise RobotNotFoundError(robot_id)
+
+            if (
+                current.status != RobotStatus.BUSY
+                or self._execution_tokens.get(robot_id) != reservation_token
+            ):
+                raise RobotUnavailableError(
+                    f"Robot '{robot_id}' reservation is no longer owned "
+                    f"by token {reservation_token}."
+                )
+
+            self._execution_tokens.pop(robot_id)
+
+            next_status = (
+                RobotStatus.ERROR if failed else RobotStatus.AVAILABLE
+            )
+
+            self._robots[robot_id] = _RegisteredRobot(
+                descriptor=current.descriptor,
+                adapter=current.adapter,
+                status=next_status,
+                capabilities=current.capabilities,
+            )
+
             return self._snapshot(robot_id)
 
     def supports(self, robot_id: str, capability: str) -> bool:
@@ -218,7 +322,7 @@ class RobotRegistry:
         self,
         robot_id: str | None = None,
     ) -> tuple[str, ...]:
-        """List capabilities for one robot or across the entire registry."""
+        """List capabilities for one robot or across the registry."""
 
         with self._lock:
             if robot_id is not None:
@@ -236,6 +340,18 @@ class RobotRegistry:
                 for robot in self._robots.values()
                 for capability in robot.capabilities
             }))
+
+    @staticmethod
+    def _validate_transition(
+        robot_id: str,
+        current_status: RobotStatus,
+        next_status: RobotStatus,
+    ) -> None:
+        if next_status not in _ALLOWED_STATUS_TRANSITIONS[current_status]:
+            raise InvalidRobotStatusTransitionError(
+                f"Cannot transition robot '{robot_id}' "
+                f"from '{current_status.value}' to '{next_status.value}'."
+            )
 
     @staticmethod
     def _valid_robot_id(robot_id: object) -> bool:
